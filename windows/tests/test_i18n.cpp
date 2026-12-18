@@ -52,6 +52,16 @@ static void testAllLocalesAndKeys() {
     CHECK(toUtf8(tr("fr", Key::TrayQuit)) == "Quitter");
     CHECK(toUtf8(tr("es", Key::TrayQuit)) == "Salir");
     CHECK(toUtf8(tr("pt", Key::TimeDayAgoFmt)) == "h\xC3\xA1 {n} d");
+    // Each Direct passcode key sits at the same blob index in every language.
+    CHECK(toUtf8(tr("zh-Hans", Key::DirectPasscodeTooltip)) == "\xE4\xBF\xAE\xE6\x94\xB9\xE5\x8F\xA3\xE4\xBB\xA4");
+    CHECK(toUtf8(tr("zh-Hant", Key::DirectPasscodeTooltip)) == "\xE4\xBF\xAE\xE6\x94\xB9\xE5\xAF\x86\xE7\xA2\xBC");
+    CHECK(toUtf8(tr("ja", Key::DirectPasscodeTooltip)) == "\xE3\x83\x91\xE3\x82\xB9\xE3\x82\xB3\xE3\x83\xBC\xE3\x83\x89\xE3\x82\x92\xE5\xA4\x89\xE6\x9B\xB4");
+    CHECK(toUtf8(tr("ko", Key::DirectPasscodeTooltip)) == "\xEC\x95\x94\xED\x98\xB8 \xEB\xB3\x80\xEA\xB2\xBD");
+    CHECK(toUtf8(tr("de", Key::DirectPasscodeTooltip)) == "Passcode \xC3\xA4ndern");
+    CHECK(toUtf8(tr("fr", Key::DirectPasscodeTooltip)) == "Modifier le code");
+    CHECK(toUtf8(tr("es", Key::DirectPasscodeTooltip)) == "Cambiar c\xC3\xB3" "digo");
+    CHECK(toUtf8(tr("pt", Key::DirectPasscodeTooltip)) == "Alterar c\xC3\xB3" "digo");
+    CHECK(toUtf8(tr("zh-Hans", Key::DirectRegenerateBtn)) == "\xE9\x9A\x8F\xE6\x9C\xBA\xE7\x94\x9F\xE6\x88\x90");
 
     CHECK(tr("en", Key::Count).empty());
     CHECK(tr("zh-Hans", Key::Count).empty());
