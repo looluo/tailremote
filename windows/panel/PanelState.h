@@ -66,11 +66,11 @@ extern std::optional<QrCode> qr;
 
 // Convenience aliases matching Panel.cpp
 inline HWND &window = mainWindow;
-inline HWND &portWindow = dialogs.portWindow;
+inline HWND &popoverWindow = dialogs.popoverWindow;
 inline HWND &vddWindow = dialogs.vddWindow, &vddStatusLbl = dialogs.vddStatusLbl,
             &vddInstallBtn = dialogs.vddInstallBtn, &vddCancelBtn = dialogs.vddCancelBtn;
 inline bool &updateCheckBusy = dialogs.updateCheckBusy, &updateApplyBusy = dialogs.updateApplyBusy;
-inline bool &vddBusy = dialogs.vddBusy, &portApplying = dialogs.portApplying;
+inline bool &vddBusy = dialogs.vddBusy, &popoverApplying = dialogs.popoverApplying;
 inline auto &fmtRegular = theme.fmtRegular, &fmtMedium = theme.fmtMedium, &fmtSemiBold = theme.fmtSemiBold,
             &fmtSmall = theme.fmtSmall, &fmtHost = theme.fmtHost, &fmtPeer = theme.fmtPeer,
             &fmtMono = theme.fmtMono, &fmtTabMedium = theme.fmtTabMedium, &fmtTabSemiBold = theme.fmtTabSemiBold;

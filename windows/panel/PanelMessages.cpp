@@ -338,7 +338,7 @@ LRESULT handlePanelAppMessage(HWND w, UINT msg, WPARAM a, LPARAM b) {
     }
     case directDone: {
         std::unique_ptr<std::wstring> err((std::wstring *)b);
-        portApplying = false;
+        popoverApplying = false;
         if (!window || !IsWindow(w))
             return 0;
         if (err && !err->empty()) {

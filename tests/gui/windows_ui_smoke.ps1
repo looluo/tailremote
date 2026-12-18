@@ -33,12 +33,15 @@ public static class WinGuiHarness {
     public const uint WM_THEMECHANGED = 0x031A;
     public const uint WM_DPICHANGED = 0x02E0;
     public const uint WM_KEYDOWN = 0x0100;
+    public const uint WM_CHAR = 0x0102;
+    public const uint WM_COMMAND = 0x0111;
     public const uint WM_TIMER = 0x0113;
     public const uint WM_MOUSEMOVE = 0x0200;
     public const uint WM_LBUTTONDOWN = 0x0201;
     public const uint WM_LBUTTONUP = 0x0202;
     public const uint WM_MOUSEWHEEL = 0x020A;
     public const int VK_TAB = 0x09;
+    public const int VK_RETURN = 0x0D;
     public const int SW_RESTORE = 9;
     public const uint SMTO_ABORTIFHUNG = 0x0002;
 
@@ -180,6 +183,24 @@ public static class WinGuiHarness {
             count++;
         }
         return count;
+    }
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetDlgItem(IntPtr hDlg, int nIDDlgItem);
+
+    public static bool TypeText(IntPtr hWnd, string text) {
+        foreach (char ch in text) {
+            IntPtr res;
+            if (SendMessageTimeoutW(hWnd, WM_CHAR, new IntPtr((int)ch), IntPtr.Zero, SMTO_ABORTIFHUNG, 2000, out res) == IntPtr.Zero)
+                return false;
+        }
+        return true;
+    }
+
+    public static bool ClickById(IntPtr parent, int controlId) {
+        IntPtr res;
+        return SendMessageTimeoutW(parent, WM_COMMAND, new IntPtr(controlId), GetDlgItem(parent, controlId),
+            SMTO_ABORTIFHUNG, 2000, out res) != IntPtr.Zero;
     }
 }
 
@@ -417,6 +438,7 @@ public sealed class MockHostServer : IDisposable {
     public bool LaunchAtLogin { get; set; }
     public bool DirectEnabled { get; set; }
     public int DirectPort { get; set; }
+    public string DirectToken { get; set; }
     public int RotateCount { get; private set; }
     public int RequestCount { get; private set; }
     public bool Online { get; set; }
@@ -427,6 +449,7 @@ public sealed class MockHostServer : IDisposable {
         LaunchAtLogin = false;
         DirectEnabled = false;
         DirectPort = 7444;
+        DirectToken = null;
         Online = true;
         FailPeers = false;
         PeerCount = 2;
@@ -507,16 +530,16 @@ public sealed class MockHostServer : IDisposable {
                     RequestCount++;
                     if (method == "GET" && path == "/api/status") {
                         string urlVal = Online ? "https://smoke-pc.example.test:7443" : "";
-                        string tok = "tok" + RotateCount;
+                        string tok = DirectToken ?? ("tok" + RotateCount);
                         string addrs = "[{\"label\":\"LAN (192.168.1.50)\",\"url\":\"http://192.168.1.50:" + DirectPort +
-                            "\",\"shareUrl\":\"http://192.168.1.50:" + DirectPort + "/?token=" + tok + "\"}]";
+                            "\",\"shareUrl\":\"http://192.168.1.50:" + DirectPort + (DirectToken == null ? "/?token=" : "/t/") + tok + "\"}]";
                         json = "{\"name\":\"Smoke PC\",\"url\":\"" + urlVal + "\",\"networkError\":\"\"," +
                             "\"displays\":[{\"id\":\"disp0\",\"isVirtual\":false}],\"connections\":0," +
                             "\"launchAtLogin\":" + (LaunchAtLogin ? "true" : "false") + "," +
                             "\"remoteUnlock\":false," +
                             "\"virtualDisplayDriverInstalled\":true," +
                             "\"direct\":{\"enabled\":" + (DirectEnabled ? "true" : "false") + ",\"port\":" + DirectPort +
-                            ",\"error\":\"\",\"addresses\":" + addrs + "}," +
+                            ",\"token\":\"" + tok + "\",\"error\":\"\",\"addresses\":" + addrs + "}," +
                             "\"update\":{\"current\":\"1.2.1\",\"state\":\"idle\",\"available\":\"\",\"progress\":0}}";
                     } else if (method == "GET" && path.StartsWith("/api/peers", StringComparison.Ordinal)) {
                         extraHeaders = "X-Discovery-Complete: 1\r\n";
@@ -551,7 +574,13 @@ public sealed class MockHostServer : IDisposable {
                         } else if (path == "/api/direct") {
                             if (body.Contains("\"enabled\":true")) DirectEnabled = true;
                             else if (body.Contains("\"enabled\":false")) DirectEnabled = false;
-                            if (body.Contains("\"rotateToken\":true")) RotateCount++;
+                            if (body.Contains("\"rotateToken\":true")) { RotateCount++; DirectToken = null; }
+                            int tIdx = body.IndexOf("\"token\":\"", StringComparison.Ordinal);
+                            if (tIdx >= 0) {
+                                int s = tIdx + 9;
+                                int e = body.IndexOf('"', s);
+                                if (e > s) DirectToken = body.Substring(s, e - s);
+                            }
                             int pIdx = body.IndexOf("\"port\":", StringComparison.Ordinal);
                             if (pIdx >= 0) {
                                 int s = pIdx + 7;
@@ -615,11 +644,12 @@ function Wait-Until {
     param(
         [scriptblock]$Condition,
         [string]$Label,
-        [int]$TimeoutMs = 5000
+        [int]$TimeoutMs = 5000,
+        [object[]]$ArgumentList = @()
     )
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     while ($sw.ElapsedMilliseconds -lt $TimeoutMs) {
-        $res = & $Condition
+        $res = & $Condition @ArgumentList
         if ($res) { return $res }
         Start-Sleep -Milliseconds 15
     }
@@ -734,7 +764,45 @@ try {
     if (-not $uia.Toggle($hwnd, 'DirToggle')) { throw "UIA Toggle(DirToggle) failed" }
     Wait-Until -Label 'Direct enabled controls visible' -TimeoutMs 4000 -Condition {
         $s = $uia.Snapshot($hwnd)
-        return $server.DirectEnabled -and $s.ContainsKey('DirCopyBtn') -and $s.ContainsKey('DirResetBtn') -and $s.ContainsKey('DirPortPill')
+        return $server.DirectEnabled -and $s.ContainsKey('DirCopyBtn') -and $s.ContainsKey('DirPasscodeBtn') -and $s.ContainsKey('DirPortPill')
+    } | Out-Null
+
+    $findPopover = {
+        param([int]$TargetPid)
+        $p = [WinGuiHarness]::FindWindowForPid($TargetPid, 'TailRemote.EditPopover')
+        if ($p -ne [IntPtr]::Zero -and [WinGuiHarness]::IsWindowVisible($p)) { return $p }
+        return $null
+    }
+    $popoverGone = {
+        param([int]$TargetPid)
+        return [WinGuiHarness]::FindWindowForPid($TargetPid, 'TailRemote.EditPopover') -eq [IntPtr]::Zero
+    }
+
+    # Enter applies the port popover. IsDialogMessageW reports Enter as IDOK.
+    if (-not $uia.Invoke($hwnd, 'DirPortPill')) { throw "UIA Invoke(DirPortPill) failed" }
+    $pop = Wait-Until -Label 'TailRemote.EditPopover port open' -TimeoutMs 2500 -Condition $findPopover -ArgumentList $proc.Id
+    $portEdit = [WinGuiHarness]::GetDlgItem($pop, 151)
+    if (-not [WinGuiHarness]::TypeText($portEdit, '7445')) { throw "Typing into the port edit failed" }
+    [void][WinGuiHarness]::PostMessageW($portEdit, [WinGuiHarness]::WM_KEYDOWN, [IntPtr][WinGuiHarness]::VK_RETURN, [IntPtr]::Zero)
+    Wait-Until -Label 'Enter applied port 7445' -TimeoutMs 4000 -Condition {
+        return ($server.DirectPort -eq 7445) -and (& $popoverGone $proc.Id)
+    } | Out-Null
+
+    # A typed passcode reaches the host normalized. Regenerate still sends rotateToken.
+    $rotateBefore = $server.RotateCount
+    if (-not $uia.Invoke($hwnd, 'DirPasscodeBtn')) { throw "UIA Invoke(DirPasscodeBtn) failed" }
+    $pop = Wait-Until -Label 'TailRemote.EditPopover passcode open' -TimeoutMs 2500 -Condition $findPopover -ArgumentList $proc.Id
+    if (-not [WinGuiHarness]::TypeText([WinGuiHarness]::GetDlgItem($pop, 151), 'ab-1234')) { throw "Typing into the passcode edit failed" }
+    if (-not [WinGuiHarness]::ClickById($pop, 152)) { throw "Clicking passcode Apply failed" }
+    Wait-Until -Label 'host received passcode AB1234' -TimeoutMs 4000 -Condition {
+        return ($server.DirectToken -eq 'AB1234') -and (& $popoverGone $proc.Id)
+    } | Out-Null
+
+    if (-not $uia.Invoke($hwnd, 'DirPasscodeBtn')) { throw "UIA Invoke(DirPasscodeBtn) reopen failed" }
+    $pop = Wait-Until -Label 'TailRemote.EditPopover passcode reopen' -TimeoutMs 2500 -Condition $findPopover -ArgumentList $proc.Id
+    if (-not [WinGuiHarness]::ClickById($pop, 153)) { throw "Clicking passcode Regenerate failed" }
+    Wait-Until -Label 'Regenerate sent rotateToken' -TimeoutMs 4000 -Condition {
+        return ($server.RotateCount -eq ($rotateBefore + 1)) -and ($null -eq $server.DirectToken) -and (& $popoverGone $proc.Id)
     } | Out-Null
 
     if (-not $uia.Invoke($hwnd, 'TabTailscale')) { throw "UIA Invoke(TabTailscale) failed" }
@@ -787,16 +855,10 @@ try {
     $openClosePopover = {
         param([int]$TargetPid, [IntPtr]$PanelHwnd)
         [void]$uia.Invoke($PanelHwnd, 'DirPortPill')
-        $pop = Wait-Until -Label 'TailRemote.PortPopover open' -TimeoutMs 2500 -Condition {
-            $p = [WinGuiHarness]::FindWindowForPid($TargetPid, 'TailRemote.PortPopover')
-            if ($p -ne [IntPtr]::Zero -and [WinGuiHarness]::IsWindowVisible($p)) { return $p }
-            return $null
-        }
+        $pop = Wait-Until -Label 'TailRemote.EditPopover open' -TimeoutMs 2500 -Condition $findPopover -ArgumentList $TargetPid
         [void][WinGuiHarness]::PingWindow($pop, 2000)
         [void][WinGuiHarness]::PostMessageW($pop, [WinGuiHarness]::WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
-        Wait-Until -Label 'TailRemote.PortPopover close' -TimeoutMs 2500 -Condition {
-            return [WinGuiHarness]::FindWindowForPid($TargetPid, 'TailRemote.PortPopover') -eq [IntPtr]::Zero
-        } | Out-Null
+        Wait-Until -Label 'TailRemote.EditPopover close' -TimeoutMs 2500 -Condition $popoverGone -ArgumentList $TargetPid | Out-Null
     }
 
     for ($w = 0; $w -lt 2; $w++) {
@@ -869,7 +931,7 @@ try {
     $dpis = @(96, 120, 144, 192)
     $reopenCount = 0
     $seenActions = [System.Collections.Generic.HashSet[int]]::new()
-    $safeClickTargets = @('TabTailscale', 'TabDirect', 'Login', 'DirToggle', 'DirResetBtn')
+    $safeClickTargets = @('TabTailscale', 'TabDirect', 'Login', 'DirToggle', 'DirPasscodeBtn')
 
     for ($i = 1; $i -le $FuzzActions; $i++) {
         $proc = $activeSession.Proc
@@ -906,14 +968,14 @@ try {
                 $s = $uia.Snapshot($hwnd)
                 if ($s.ContainsKey('DirPortPill') -and $s['DirPortPill'].Enabled) {
                     [void]$uia.Invoke($hwnd, 'DirPortPill')
-                    $pop = [WinGuiHarness]::FindWindowForPid($proc.Id, 'TailRemote.PortPopover')
+                    $pop = [WinGuiHarness]::FindWindowForPid($proc.Id, 'TailRemote.EditPopover')
                     if ($pop -ne [IntPtr]::Zero) {
                         [void][WinGuiHarness]::PostMessageW($pop, [WinGuiHarness]::WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
                     }
                 }
             }
             7 {
-                [void]$uia.Invoke($hwnd, 'DirResetBtn')
+                [void]$uia.Invoke($hwnd, 'DirPasscodeBtn')
             }
             8 {
                 $s = $uia.Snapshot($hwnd)
@@ -958,7 +1020,7 @@ try {
             $reopenCount++
         }
         if (($i % 25) -eq 0) {
-            $pop = [WinGuiHarness]::FindWindowForPid($activeSession.Proc.Id, 'TailRemote.PortPopover')
+            $pop = [WinGuiHarness]::FindWindowForPid($activeSession.Proc.Id, 'TailRemote.EditPopover')
             if ($pop -ne [IntPtr]::Zero) {
                 [void][WinGuiHarness]::PostMessageW($pop, [WinGuiHarness]::WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
             }
@@ -968,7 +1030,7 @@ try {
         }
     }
 
-    $pop = [WinGuiHarness]::FindWindowForPid($activeSession.Proc.Id, 'TailRemote.PortPopover')
+    $pop = [WinGuiHarness]::FindWindowForPid($activeSession.Proc.Id, 'TailRemote.EditPopover')
     if ($pop -ne [IntPtr]::Zero) {
         [void][WinGuiHarness]::PostMessageW($pop, [WinGuiHarness]::WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
     }

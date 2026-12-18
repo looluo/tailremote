@@ -321,8 +321,8 @@ void toggleDirectOptimistic(bool next) {
     model.directEnabled = next;
     model.directError.clear();
     desiredDirectEnabled = next;
-    if (!next && portWindow)
-        DestroyWindow(portWindow);
+    if (!next && popoverWindow)
+        DestroyWindow(popoverWindow);
     render();
     pumpDirectToggleQueue();
 }
@@ -576,8 +576,8 @@ void activate(int id) {
         if (shareTab != next) {
             shareTab = next;
             saveShareTab(shareTab);
-            if (portWindow)
-                DestroyWindow(portWindow);
+            if (popoverWindow)
+                DestroyWindow(popoverWindow);
             render();
         }
         return;
@@ -609,10 +609,8 @@ void activate(int id) {
         copyTextToClipboard(currentDirectShareUrl(), 4);
         return;
     }
-    case DirResetBtn: {
-        auto doc = tv::MutJsonDoc::object();
-        doc.root().set("rotateToken", true);
-        sendDirectAction(doc.dump());
+    case DirPasscodeBtn: {
+        openPasscodePopover();
         return;
     }
     case Login: {

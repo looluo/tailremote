@@ -1,5 +1,6 @@
 #pragma once
 #include "Model.h"
+#include "DirectNetwork.h"
 #include "I18n.h"
 #include "updater/Updater.h"
 #include "VirtualDisplay.h"
@@ -41,7 +42,7 @@ using namespace panel;
 using Microsoft::WRL::ComPtr;
 
 constexpr wchar_t mainClass[] = L"TailRemote.NativePanel";
-constexpr wchar_t portClass[] = L"TailRemote.PortPopover";
+constexpr wchar_t popoverClass[] = L"TailRemote.EditPopover";
 constexpr wchar_t vddClass[] = L"TailRemote.VddDialog";
 
 
@@ -63,7 +64,7 @@ enum ID {
     DirPortPill = 23,
     DirAddrCombo = 24,
     DirCopyBtn = 25,
-    DirResetBtn = 26,
+    DirPasscodeBtn = 26,
     DirQrBtn = 27,
     WinMinBtn = 28,
     WinCloseBtn = 29,
@@ -74,7 +75,8 @@ enum ID {
     StatusLabel, SectionLabel, HostLabel, HintLabel, DirectTitle, DirectSubtitle, NoInterface,
     PeersTitle, EmptyLabel, FirstPeer
 };
-enum PortPopID { PortEdit = 151, PortApply = 152 };
+enum class PopoverKind { Port, Passcode };
+enum PopoverID { PopoverEdit = 151, PopoverApply = 152, PopoverRegenerate = 153 };
 enum VddID { VddInstall = 301, VddCancel = 302 };
 
 enum class ShareTab { Tailscale, Direct };
@@ -112,11 +114,12 @@ struct ThemeState {
 };
 
 struct DialogState {
-    HWND portWindow = nullptr, portEdit = nullptr, portApplyBtn = nullptr;
-    HFONT portMonoFont = nullptr;
-    std::wstring portHintText;
-    bool portHintError = false;
-    bool portApplying = false;
+    PopoverKind popoverKind = PopoverKind::Port;
+    HWND popoverWindow = nullptr, popoverEdit = nullptr, popoverApplyBtn = nullptr, popoverRegenerateBtn = nullptr;
+    HFONT popoverMonoFont = nullptr;
+    std::wstring popoverHintText;
+    bool popoverHintError = false;
+    bool popoverApplying = false;
 
     std::optional<tv::updater::UpdateInfo> activeUpdateInfo;
     std::string activeUpdateCurrentVer;
@@ -186,9 +189,10 @@ struct PopupMenuItem {
 
 // Dialog window procs & launchers implemented in PanelDialogs.cpp
 UINT showPopupMenu(HWND owner, int screenX, int screenY, const std::vector<PopupMenuItem> &items);
-LRESULT CALLBACK portProc(HWND w, UINT msg, WPARAM a, LPARAM b);
+LRESULT CALLBACK popoverProc(HWND w, UINT msg, WPARAM a, LPARAM b);
 void openPortPopover();
 void applyPortFromPopover();
+void openPasscodePopover();
 LRESULT CALLBACK vddProc(HWND w, UINT msg, WPARAM a, LPARAM b);
 void openVddDialog();
 void triggerVirtualDisplayAction();
