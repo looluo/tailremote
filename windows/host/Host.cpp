@@ -366,7 +366,14 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                     return replyError(res, "Direct port must be between 1024 and 65535 (excluding 7443 and 17581).", 400);
                 next.port = static_cast<uint16_t>(p);
             }
-            if (body.boolean("rotateToken", false) || (next.enabled && next.token.empty())) {
+            const bool rotateToken = body.boolean("rotateToken", false);
+            if (auto tok = body["token"]; !tok.isNull() && !rotateToken) {
+                std::string normalized = tok.isString() ? normalizeManualDirectToken(tok.str()) : std::string();
+                if (normalized.empty())
+                    return replyError(res, "Direct passcode must be 6 characters from 0-9 and A-Z (excluding U).", 400);
+                next.token = std::move(normalized);
+            }
+            if (rotateToken || (next.enabled && next.token.empty())) {
                 std::string tokErr;
                 next.token = generateDirectToken(&tokErr);
                 if (next.token.empty()) return replyError(res, tokErr.empty() ? "Failed to generate random token" : tokErr, 500);

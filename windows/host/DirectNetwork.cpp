@@ -133,6 +133,11 @@ std::string normalizeShortDirectCandidate(std::string_view candidate) {
     return out;
 }
 
+std::string normalizeManualDirectToken(std::string_view input) {
+    std::string result = normalizeShortDirectCandidate(input);
+    return isShortDirectToken(result) ? result : std::string();
+}
+
 bool directTokenMatches(std::string_view candidate, std::string_view expected) {
     if (isShortDirectToken(expected)) {
         return constantTimeEqual(normalizeShortDirectCandidate(candidate), expected);
