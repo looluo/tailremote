@@ -103,6 +103,7 @@ void printHelp() {
         "  tailremote direct on [--port N]    Enable Direct Network (LAN / VPN) listener\n"
         "  tailremote direct off              Disable Direct Network listener\n"
         "  tailremote direct rotate-token     Generate a new Direct Network passcode\n"
+        "  tailremote direct set-token <CODE> Set your own Direct Network passcode\n"
         "  tailremote display add [--width W] [--height H] [--hidpi]\n"
         "                                     Create or resize the virtual display\n"
         "  tailremote display remove          Remove the virtual display\n"
@@ -203,13 +204,14 @@ std::optional<int> intFlag(const std::string& name, const std::vector<std::strin
 }
 
 int runDirect(const std::vector<std::string>& args) {
-    if (args.size() < 3) {
-        return fail("Usage: tailremote direct on [--port N] | off | rotate-token");
+    if (args.size() < 3 || (args[2] == "set-token" && args.size() < 4)) {
+        return fail("Usage: tailremote direct on [--port N] | off | rotate-token | set-token <CODE>");
     }
     const std::string& action = args[2];
     auto payloadDoc = MutJsonDoc::object();
     std::optional<bool> setEnabled;
     std::optional<int> setPort;
+    std::optional<std::string> setToken;
     bool rotateToken = false;
     if (action == "on") {
         setEnabled = true;
@@ -224,6 +226,11 @@ int runDirect(const std::vector<std::string>& args) {
     } else if (action == "rotate-token") {
         rotateToken = true;
         payloadDoc.root().set("rotateToken", true);
+    } else if (action == "set-token") {
+        setToken = normalizeManualDirectToken(args[3]);
+        if (setToken->empty())
+            return fail("Direct passcode must be 6 characters from 0-9 and A-Z (excluding U).");
+        payloadDoc.root().set("token", *setToken);
     } else {
         return fail("Unknown direct subcommand: " + action);
     }
@@ -243,6 +250,7 @@ int runDirect(const std::vector<std::string>& args) {
                 return fail("Direct port must be between 1024 and 65535 (excluding 7443 and 17581).");
             cfg.port = static_cast<uint16_t>(*setPort);
         }
+        if (setToken) cfg.token = *setToken;
         if (rotateToken || (cfg.enabled && cfg.token.empty())) {
             std::string tokErr;
             cfg.token = generateDirectToken(&tokErr);
