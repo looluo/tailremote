@@ -43,7 +43,11 @@ enum class Key {
     DirectPortPopoverTitle,
     DirectPortHint,
     DirectApplyBtn,
-    DirectRotateTooltip,
+    DirectPasscodeTooltip,
+    DirectPasscodeTitle,
+    DirectPasscodeHint,
+    DirectPasscodeInvalid,
+    DirectRegenerateBtn,
     DirectInvalidPort,
 
     // My Devices section

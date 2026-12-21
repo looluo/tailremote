@@ -287,6 +287,21 @@ class HTTPContract(unittest.TestCase):
         next_token=self.direct(p,rotateToken=True)['token']; self.assertNotEqual(token,next_token)
         self.assertEqual(self.request('/api/status',headers={'Cookie':'tr_direct='+token},port=p)[0],401)
         self.assertEqual(self.request('/api/status',headers={'Cookie':'tr_direct='+next_token},port=p)[0],200)
+    def test_direct_manual_token(self):
+        p,token=self.enable()
+        for bad in ['abc','abc12u','abcdefg',123456]:
+            self.assertEqual(self.post('/api/direct',json.dumps({'token':bad}).encode())[0],400)
+        self.assertEqual(self.request('/api/status',headers={'Cookie':'tr_direct='+token},port=p)[0],200)
+        r=self.direct(p,token='abc123')
+        self.assertEqual(r['token'],'ABC123'); self.assertEqual(len(r['urls']),len(r['addresses']))
+        for share in r['urls']+[a['shareUrl'] for a in r['addresses']]:
+            self.assertTrue(share.endswith('/t/ABC123'),share)
+        self.assertEqual(self.request('/api/status',headers={'Cookie':'tr_direct='+token},port=p)[0],401)
+        self.assertEqual(self.request('/api/status',headers={'Cookie':'tr_direct=ABC123'},port=p)[0],200)
+        r=self.post('/api/auth',json.dumps({'token':'abc 123'}).encode(),headers={'Origin':f'http://127.0.0.1:{p}'},port=p)
+        self.assertEqual(r[0],200); self.assertIn('tr_direct=ABC123',r[1]['set-cookie'])
+        next_token=self.direct(p,rotateToken=True)['token']
+        self.assertNotEqual(next_token,'ABC123'); self.assertEqual(self.request('/api/status',headers={'Cookie':'tr_direct=ABC123'},port=p)[0],401)
     def test_direct_rate_limit_peer_ip(self):
         p,token=self.enable()
         for i in range(6):

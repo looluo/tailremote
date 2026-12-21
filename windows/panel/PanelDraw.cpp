@@ -109,7 +109,7 @@ static void drawControl(int id) {
             drawText(name, fmtSemiBold.Get(), pxf(8.0f), 0.0f, float(bw) - pxf(16.0f), float(bh), fg,
                      DWRITE_TEXT_ALIGNMENT_CENTER);
         }
-    } else if (id == DirResetBtn) {
+    } else if (id == DirPasscodeBtn) {
         COLORREF fill = !enabled ? bg : pressed ? tint : hot ? btnHover : card;
         COLORREF edge = !enabled ? line : hot ? muted : line;
         fillRoundRect(0.0f, 0.0f, float(bw), float(bh), pxf(8.0f), fill, edge, 1.0f, 1.0f);
@@ -558,7 +558,7 @@ void paint() {
         rt->PushAxisAlignedClip(D2D1::RectF(0, float(px(82)-scrollY), float(client.right),
                                             pxf(82 + cardH)-scrollY), D2D1_ANTIALIAS_MODE_ALIASED);
         for (int id : {HostLabel, HintLabel, Copy, QR, TsOpenConsole, TsCopyAiBtn, DirectTitle, DirToggle,
-                       DirectSubtitle, DirCopyAiBtn, DirPortPill, DirAddrCombo, NoInterface, DirCopyBtn, DirResetBtn,
+                       DirectSubtitle, DirCopyAiBtn, DirPortPill, DirAddrCombo, NoInterface, DirCopyBtn, DirPasscodeBtn,
                        DirQrBtn})
             drawControl(id);
         rt->PopAxisAlignedClip();

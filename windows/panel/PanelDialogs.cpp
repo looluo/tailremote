@@ -6,36 +6,57 @@ namespace panel_ui {
 
 DialogState dialogs{};
 
-// --- Direct Port Popover ---
+// --- Direct Port / Passcode Popover ---
 
 void applyPortFromPopover() {
-    if (!dialogs.portWindow || dialogs.portApplying)
+    if (!dialogs.popoverWindow || dialogs.popoverApplying)
         return;
-    auto txt = getText(dialogs.portEdit);
+    auto txt = getText(dialogs.popoverEdit);
     wchar_t *end = nullptr;
     auto portVal = std::wcstoul(txt.c_str(), &end, 10);
     if (txt.empty() || *end != L'\0' || portVal < 1024 || portVal > 65535 || portVal == 7443 || portVal == 17581) {
-        dialogs.portHintText = T(tv::i18n::Key::DirectInvalidPort);
-        dialogs.portHintError = true;
-        InvalidateRect(dialogs.portWindow, nullptr, FALSE);
+        dialogs.popoverHintText = T(tv::i18n::Key::DirectInvalidPort);
+        dialogs.popoverHintError = true;
+        InvalidateRect(dialogs.popoverWindow, nullptr, FALSE);
         return;
     }
     if (portVal == model.directPort) {
-        DestroyWindow(dialogs.portWindow);
+        DestroyWindow(dialogs.popoverWindow);
         return;
     }
-    dialogs.portApplying = true;
+    dialogs.popoverApplying = true;
     model.directPort = portVal;
     render();
-    DestroyWindow(dialogs.portWindow);
+    DestroyWindow(dialogs.popoverWindow);
     auto doc = tv::MutJsonDoc::object();
     doc.root().set("port", int(portVal));
     sendDirectAction(doc.dump());
 }
 
+void applyPasscodeFromPopover() {
+    if (!dialogs.popoverWindow || dialogs.popoverApplying)
+        return;
+    auto normalized = tv::normalizeManualDirectToken(utf8(getText(dialogs.popoverEdit)));
+    if (normalized.empty()) {
+        dialogs.popoverHintText = T(tv::i18n::Key::DirectPasscodeInvalid);
+        dialogs.popoverHintError = true;
+        InvalidateRect(dialogs.popoverWindow, nullptr, FALSE);
+        return;
+    }
+    if (normalized == model.directToken) {
+        DestroyWindow(dialogs.popoverWindow);
+        return;
+    }
+    dialogs.popoverApplying = true;
+    DestroyWindow(dialogs.popoverWindow);
+    auto doc = tv::MutJsonDoc::object();
+    doc.root().set("token", normalized);
+    sendDirectAction(doc.dump());
+}
+
 namespace {
 
-void drawPrimaryPopoverButton(const DRAWITEMSTRUCT &d) {
+void drawPopoverButton(const DRAWITEMSTRUCT &d) {
     ensureD2D();
     if (!theme.d2dRT) return;
     RECT r = d.rcItem;
@@ -52,11 +73,18 @@ void drawPrimaryPopoverButton(const DRAWITEMSTRUCT &d) {
 
     bool hot = (d.hwndItem == hotButton);
     bool pressed = (d.itemState & ODS_SELECTED) != 0;
-    COLORREF topC = pressed ? RGB(32, 96, 212) : hot ? RGB(48, 120, 242) : RGB(45, 117, 240);
-    COLORREF botC = pressed ? RGB(40, 106, 224) : hot ? RGB(66, 138, 252) : RGB(58, 130, 246);
-    fillGradientButton(0.0f, 0.0f, float(bw), float(bh), pxf(8.0f), topC, botC, pressed ? 0.08f : 0.16f);
-    drawText(getText(d.hwndItem), theme.fmtSemiBold.Get(), 0.0f, 0.0f, float(bw), float(bh), theme.accentText,
-             DWRITE_TEXT_ALIGNMENT_CENTER);
+    bool primary = (d.CtlID != PopoverRegenerate);
+    if (primary) {
+        COLORREF topC = pressed ? RGB(32, 96, 212) : hot ? RGB(48, 120, 242) : RGB(45, 117, 240);
+        COLORREF botC = pressed ? RGB(40, 106, 224) : hot ? RGB(66, 138, 252) : RGB(58, 130, 246);
+        fillGradientButton(0.0f, 0.0f, float(bw), float(bh), pxf(8.0f), topC, botC, pressed ? 0.08f : 0.16f);
+    } else {
+        COLORREF fill = pressed ? theme.tint : hot ? theme.btnHover : theme.bg;
+        COLORREF edge = hot ? theme.muted : theme.line;
+        fillRoundRect(0.0f, 0.0f, float(bw), float(bh), pxf(8.0f), fill, edge, 1.0f, 1.0f);
+    }
+    drawText(getText(d.hwndItem), theme.fmtSemiBold.Get(), 0.0f, 0.0f, float(bw), float(bh),
+             primary ? theme.accentText : theme.ink, DWRITE_TEXT_ALIGNMENT_CENTER);
     theme.d2dRT->EndDraw();
 
     BitBlt(d.hDC, r.left, r.top, bw, bh, mem, 0, 0, SRCCOPY);
@@ -79,7 +107,7 @@ void applyPopoverDwmStyle(HWND w) {
     DwmSetWindowAttribute(w, 34, &border, sizeof border);
 }
 
-void paintPortPopover(HWND w) {
+void paintPopover(HWND w) {
     ensureD2D();
     PAINTSTRUCT ps{};
     HDC dc = BeginPaint(w, &ps);
@@ -98,21 +126,24 @@ void paintPortPopover(HWND w) {
         theme.d2dRT->Clear(d2dColor(theme.card));
 
         float pad = pxf(14.0f);
-        drawText(T(tv::i18n::Key::DirectPortPopoverTitle), theme.fmtSemiBold.Get(), pad, pxf(12.0f),
-                 float(cw) - pad * 2.0f, pxf(18.0f), theme.ink);
+        bool passcode = dialogs.popoverKind == PopoverKind::Passcode;
+        drawText(T(passcode ? tv::i18n::Key::DirectPasscodeTitle : tv::i18n::Key::DirectPortPopoverTitle),
+                 theme.fmtSemiBold.Get(), pad, pxf(12.0f), float(cw) - pad * 2.0f, pxf(18.0f), theme.ink);
 
-        // Rounded frame behind portEdit
+        // Rounded frame behind popoverEdit
         fillRoundRect(pad, pxf(36.0f), pxf(122.0f), pxf(28.0f), pxf(7.0f), theme.bg, theme.line, 1.0f, 1.0f);
 
-        std::wstring hint = dialogs.portHintText.empty() ? T(tv::i18n::Key::DirectPortHint) : dialogs.portHintText;
+        std::wstring hint = dialogs.popoverHintText.empty()
+                                ? T(passcode ? tv::i18n::Key::DirectPasscodeHint : tv::i18n::Key::DirectPortHint)
+                                : dialogs.popoverHintText;
         if (theme.dwFactory && theme.fmtSmall) {
             ComPtr<IDWriteTextLayout> layout;
             if (SUCCEEDED(theme.dwFactory->CreateTextLayout(hint.c_str(), UINT32(hint.size()), theme.fmtSmall.Get(),
                                                             float(cw) - pad * 2.0f, pxf(34.0f), &layout))) {
                 layout->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
-                auto br = makeBrush(dialogs.portHintError ? RGB(224, 68, 62) : theme.muted);
-                theme.d2dRT->DrawTextLayout(D2D1::Point2F(pad, pxf(72.0f)), layout.Get(), br.Get(),
-                                            D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                auto br = makeBrush(dialogs.popoverHintError ? RGB(224, 68, 62) : theme.muted);
+                theme.d2dRT->DrawTextLayout(D2D1::Point2F(pad, pxf(passcode ? 108.0f : 72.0f)), layout.Get(),
+                                            br.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
         }
         theme.d2dRT->EndDraw();
@@ -125,46 +156,60 @@ void paintPortPopover(HWND w) {
     EndPaint(w, &ps);
 }
 
-void layoutPortControls(HWND w, int s) {
+void layoutPopoverControls(HWND w, int s) {
     auto dpx = [s](int n) { return MulDiv(n, s * theme.textScale, 9600); };
     HFONT nextMono = CreateFontW(-dpx(13), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                  OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_NATURAL_QUALITY, DEFAULT_PITCH,
                                  L"Consolas");
     if (nextMono) {
-        if (dialogs.portEdit) SendMessageW(dialogs.portEdit, WM_SETFONT, (WPARAM)nextMono, TRUE);
-        if (dialogs.portMonoFont) DeleteObject(dialogs.portMonoFont);
-        dialogs.portMonoFont = nextMono;
+        if (dialogs.popoverEdit) SendMessageW(dialogs.popoverEdit, WM_SETFONT, (WPARAM)nextMono, TRUE);
+        if (dialogs.popoverMonoFont) DeleteObject(dialogs.popoverMonoFont);
+        dialogs.popoverMonoFont = nextMono;
     }
     auto mv = [&](HWND h, int x, int y, int cw, int ch) {
         if (h) MoveWindow(h, dpx(x), dpx(y), dpx(cw), dpx(ch), TRUE);
     };
-    mv(dialogs.portEdit, 21, 41, 108, 18);
-    mv(dialogs.portApplyBtn, 144, 36, 90, 28);
+    mv(dialogs.popoverEdit, 21, 41, 108, 18);
+    mv(dialogs.popoverApplyBtn, 144, 36, 90, 28);
+    if (dialogs.popoverKind == PopoverKind::Passcode)
+        mv(dialogs.popoverRegenerateBtn, 144, 72, 90, 28);
     InvalidateRect(w, nullptr, TRUE);
 }
 } // namespace
 
-LRESULT CALLBACK portProc(HWND w, UINT msg, WPARAM a, LPARAM b) {
+LRESULT CALLBACK popoverProc(HWND w, UINT msg, WPARAM a, LPARAM b) {
     switch (msg) {
     case WM_CREATE: {
         applyPopoverDwmStyle(w);
-        auto curPort = std::to_wstring(model.directPort);
-        dialogs.portEdit = CreateWindowExW(0, L"EDIT", curPort.c_str(),
-                                           WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL,
-                                           0, 0, 1, 1, w, (HMENU)(INT_PTR)PortEdit, GetModuleHandleW(nullptr), nullptr);
-        dialogs.portApplyBtn = CreateWindowExW(0, L"BUTTON", T(tv::i18n::Key::DirectApplyBtn).c_str(),
-                                               WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 1, 1, w,
-                                               (HMENU)(INT_PTR)PortApply, GetModuleHandleW(nullptr), nullptr);
-        SetWindowSubclass(dialogs.portApplyBtn, hoverProc, 1, 0);
-        layoutPortControls(w, GetDpiForWindow(w));
-        SendMessageW(dialogs.portEdit, EM_SETSEL, 0, -1);
-        SetFocus(dialogs.portEdit);
+        bool passcode = dialogs.popoverKind == PopoverKind::Passcode;
+        auto initial = passcode ? tv::i18n::toWide(model.directToken) : std::to_wstring(model.directPort);
+        dialogs.popoverEdit = CreateWindowExW(0, L"EDIT", initial.c_str(),
+                                              WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL |
+                                                  (passcode ? 0 : ES_NUMBER),
+                                              0, 0, 1, 1, w, (HMENU)(INT_PTR)PopoverEdit, GetModuleHandleW(nullptr), nullptr);
+        if (passcode) {
+            SendMessageW(dialogs.popoverEdit, EM_SETLIMITTEXT, 16, 0);
+        }
+        dialogs.popoverApplyBtn = CreateWindowExW(0, L"BUTTON", T(tv::i18n::Key::DirectApplyBtn).c_str(),
+                                                  WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 1, 1, w,
+                                                  (HMENU)(INT_PTR)PopoverApply, GetModuleHandleW(nullptr), nullptr);
+        SetWindowSubclass(dialogs.popoverApplyBtn, hoverProc, 1, 0);
+        if (passcode) {
+            dialogs.popoverRegenerateBtn =
+                CreateWindowExW(0, L"BUTTON", T(tv::i18n::Key::DirectRegenerateBtn).c_str(),
+                                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 1, 1, w,
+                                (HMENU)(INT_PTR)PopoverRegenerate, GetModuleHandleW(nullptr), nullptr);
+            SetWindowSubclass(dialogs.popoverRegenerateBtn, hoverProc, 1, 0);
+        }
+        layoutPopoverControls(w, GetDpiForWindow(w));
+        SendMessageW(dialogs.popoverEdit, EM_SETSEL, 0, -1);
+        SetFocus(dialogs.popoverEdit);
         return 0;
     }
     case WM_DPICHANGED: {
         auto r = reinterpret_cast<const RECT *>(b);
         SetWindowPos(w, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER);
-        layoutPortControls(w, HIWORD(a));
+        layoutPopoverControls(w, HIWORD(a));
         return 0;
     }
     case WM_CTLCOLOREDIT: {
@@ -175,10 +220,10 @@ LRESULT CALLBACK portProc(HWND w, UINT msg, WPARAM a, LPARAM b) {
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT:
-        paintPortPopover(w);
+        paintPopover(w);
         return 0;
     case WM_DRAWITEM:
-        drawPrimaryPopoverButton(*(DRAWITEMSTRUCT *)b);
+        drawPopoverButton(*(DRAWITEMSTRUCT *)b);
         return TRUE;
     case WM_ACTIVATE:
         if (LOWORD(a) == WA_INACTIVE) {
@@ -187,40 +232,63 @@ LRESULT CALLBACK portProc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         }
         break;
     case WM_COMMAND:
-        if (LOWORD(a) == PortApply && HIWORD(a) == BN_CLICKED) {
-            applyPortFromPopover();
+        // IsDialogMessageW delivers Enter as IDOK.
+        if (HIWORD(a) != BN_CLICKED)
+            break;
+        if (LOWORD(a) == PopoverApply || LOWORD(a) == IDOK) {
+            if (dialogs.popoverKind == PopoverKind::Passcode)
+                applyPasscodeFromPopover();
+            else
+                applyPortFromPopover();
+            return 0;
+        }
+        if (LOWORD(a) == PopoverRegenerate) {
+            dialogs.popoverApplying = true;
+            DestroyWindow(w);
+            auto doc = tv::MutJsonDoc::object();
+            doc.root().set("rotateToken", true);
+            sendDirectAction(doc.dump());
             return 0;
         }
         break;
     case WM_DESTROY:
-        if (dialogs.portMonoFont) { DeleteObject(dialogs.portMonoFont); dialogs.portMonoFont = nullptr; }
-        dialogs.portEdit = nullptr;
-        dialogs.portApplyBtn = nullptr;
-        dialogs.portWindow = nullptr;
+        if (dialogs.popoverMonoFont) { DeleteObject(dialogs.popoverMonoFont); dialogs.popoverMonoFont = nullptr; }
+        dialogs.popoverEdit = nullptr;
+        dialogs.popoverApplyBtn = nullptr;
+        dialogs.popoverRegenerateBtn = nullptr;
+        dialogs.popoverWindow = nullptr;
         return 0;
     }
     return DefWindowProcW(w, msg, a, b);
 }
 
-void openPortPopover() {
-    if (dialogs.portWindow) {
-        DestroyWindow(dialogs.portWindow);
+namespace {
+void openPopover(PopoverKind kind, int anchorId, int height) {
+    if (dialogs.popoverWindow) {
+        DestroyWindow(dialogs.popoverWindow);
         return;
     }
-    dialogs.portApplying = false;
-    dialogs.portHintText.clear();
-    dialogs.portHintError = false;
-    RECT pr = controlScreenRect(DirPortPill);
+    dialogs.popoverKind = kind;
+    dialogs.popoverApplying = false;
+    dialogs.popoverHintText.clear();
+    dialogs.popoverHintError = false;
+    RECT pr = controlScreenRect(anchorId);
     MONITORINFO mi{sizeof mi};
     GetMonitorInfoW(MonitorFromWindow(mainWindow, MONITOR_DEFAULTTONEAREST), &mi);
-    int w = px(248), h = px(110);
+    int w = px(248), h = px(height);
     int x = std::clamp<int>(pr.left, mi.rcWork.left + 6, mi.rcWork.right - w - 6);
     int y = pr.bottom + px(6);
     if (y + h > mi.rcWork.bottom - 6)
         y = std::max<int>(mi.rcWork.top + 6, pr.top - h - px(6));
-    dialogs.portWindow = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, portClass, L"", WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN,
-                                         x, y, w, h, mainWindow, nullptr, GetModuleHandleW(nullptr), nullptr);
+    dialogs.popoverWindow = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, popoverClass, L"",
+                                            WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN, x, y, w, h, mainWindow, nullptr,
+                                            GetModuleHandleW(nullptr), nullptr);
 }
+} // namespace
+
+void openPortPopover() { openPopover(PopoverKind::Port, DirPortPill, 110); }
+
+void openPasscodePopover() { openPopover(PopoverKind::Passcode, DirPasscodeBtn, 146); }
 
 // --- Virtual Display Driver Install Dialog ---
 

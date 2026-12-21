@@ -46,7 +46,7 @@ std::optional<QrCode> qr;
 
 static std::vector<int> focusOrder() {
     std::vector<int> order{TabTailscale, TabDirect, WinMinBtn, WinCloseBtn, Copy, TsOpenConsole,
-                           TsCopyAiBtn, DirPortPill, DirToggle, DirCopyAiBtn, DirAddrCombo, DirCopyBtn, DirResetBtn};
+                           TsCopyAiBtn, DirPortPill, DirToggle, DirCopyAiBtn, DirAddrCombo, DirCopyBtn, DirPasscodeBtn};
     for (int id = FirstPeer; id < int(controls.size()); ++id) order.push_back(id);
     order.insert(order.end(), {FooterVersion, RemoteUnlock, Login});
     return order;
@@ -130,7 +130,7 @@ static LRESULT onCreate(HWND w) {
     DwmExtendFrameIntoClientArea(w, &margins);
     tooltipHwnd = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP,
                                   0, 0, 0, 0, w, nullptr, GetModuleHandleW(nullptr), nullptr);
-    for (int id : {int(RemoteUnlock), int(DirPortPill), int(DirResetBtn), int(FooterVersion), int(kPeerNameTooltipId)}) {
+    for (int id : {int(RemoteUnlock), int(DirPortPill), int(DirPasscodeBtn), int(FooterVersion), int(kPeerNameTooltipId)}) {
         TOOLINFOW tool{sizeof tool};
         tool.uFlags = TTF_SUBCLASS;
         tool.hwnd = w;
@@ -415,8 +415,8 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
     case WM_DESTROY:
         for (UINT_PTR tid : {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 11u, 12u, 13u, 14u})
             KillTimer(w, tid);
-        if (portWindow && IsWindow(portWindow))
-            DestroyWindow(portWindow);
+        if (popoverWindow && IsWindow(popoverWindow))
+            DestroyWindow(popoverWindow);
         if (vddWindow && IsWindow(vddWindow))
             DestroyWindow(vddWindow);
         if (tooltipHwnd && IsWindow(tooltipHwnd))
@@ -476,8 +476,8 @@ int runPanel(HINSTANCE instance, std::wstring_view argStr, int show) {
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(101));
     RegisterClassW(&wc);
-    wc.lpfnWndProc = portProc;
-    wc.lpszClassName = portClass;
+    wc.lpfnWndProc = popoverProc;
+    wc.lpszClassName = popoverClass;
     RegisterClassW(&wc);
     wc.lpfnWndProc = vddProc;
     wc.lpszClassName = vddClass;
@@ -521,15 +521,10 @@ int runPanel(HINSTANCE instance, std::wstring_view argStr, int show) {
     UpdateWindow(w);
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-        if (portWindow && (msg.hwnd == portWindow || IsChild(portWindow, msg.hwnd))) {
-            if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
-                DestroyWindow(portWindow);
-                continue;
-            }
-            if (msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN) {
-                applyPortFromPopover();
-                continue;
-            }
+        if (popoverWindow && (msg.hwnd == popoverWindow || IsChild(popoverWindow, msg.hwnd)) &&
+            msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
+            DestroyWindow(popoverWindow);
+            continue;
         }
         if (vddWindow && (msg.hwnd == vddWindow || IsChild(vddWindow, msg.hwnd)) &&
             msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE && !vddBusy) {
@@ -541,7 +536,7 @@ int runPanel(HINSTANCE instance, std::wstring_view argStr, int show) {
             beginDiscovery();
             continue;
         }
-        if (!(portWindow && IsDialogMessageW(portWindow, &msg)) &&
+        if (!(popoverWindow && IsDialogMessageW(popoverWindow, &msg)) &&
             !(vddWindow && IsDialogMessageW(vddWindow, &msg))) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);

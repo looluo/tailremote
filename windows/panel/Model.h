@@ -34,6 +34,7 @@ struct Snapshot {
     std::string virtualDisplayId;
     bool directEnabled = false;
     int directPort = 7444;
+    std::string directToken;
     std::wstring directError;
     std::vector<DirectAddress> directAddresses;
     std::string language = tv::i18n::detectSystemLanguage();
@@ -171,6 +172,7 @@ inline Snapshot fetch(std::optional<bool> setting) {
     if (auto d = status["direct"]; d.isObject()) {
         s.directEnabled = d.boolean("enabled", false);
         s.directPort = d.i32("port", 7444);
+        s.directToken = d.str("token");
         s.directError = wide(d.str("error"));
         d["addresses"].forEachArray([&](tv::JsonVal a) {
             if (!a.isObject()) return;

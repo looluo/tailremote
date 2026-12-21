@@ -62,6 +62,19 @@ int main() {
     CHECK(rVpn < rPriv);
     CHECK(rPriv < rOther);
 
+    // 3. A manual passcode is valid only if it normalizes to a 6-char Crockford token
+    CHECK(normalizeManualDirectToken("abc123") == "ABC123");
+    CHECK(normalizeManualDirectToken(" ab-12 34 ") == "AB1234");
+    CHECK(normalizeManualDirectToken("oOil12") == "001112");
+    CHECK(normalizeManualDirectToken("").empty());
+    CHECK(normalizeManualDirectToken("abc").empty());
+    CHECK(normalizeManualDirectToken("abcdefg").empty());
+    CHECK(normalizeManualDirectToken("abc12u").empty());
+    CHECK(normalizeManualDirectToken("abc12\xC3\xA9").empty());
+    CHECK(normalizeManualDirectToken("abc12_").empty());
+    CHECK(directTokenMatches("abc 123", "ABC123"));
+    CHECK(directShareURL("192.168.1.5", 7444, "ABC123").ends_with("/t/ABC123"));
+
     std::puts("test_direct_network: ALL PASSED");
     return 0;
 }
