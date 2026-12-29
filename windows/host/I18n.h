@@ -64,6 +64,8 @@ enum class Key {
     DeviceAccessibleLastSeenFmt, // "Connect to {name}, last seen online"
 
     // Footer & settings
+    VirtualOnlyLabel,
+    VirtualOnlyTooltip,
     RemoteUnlockLabel,
     RemoteUnlockTooltip,
     LaunchAtLoginLabel,
@@ -136,6 +138,7 @@ enum class Key {
     ErrClipboardBusy,
     ErrOpenBrowser,
     ErrUpdateLogin,
+    ErrUpdateSettings,
     ErrEnableRemoteUnlock,
     ErrDisableRemoteUnlock,
     UpdateCheckFailedTitle,

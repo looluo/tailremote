@@ -343,6 +343,19 @@ function startViewer() {
       next ??= host.displays.find((d) => d.primary) || host.displays[0];
       if (!host.screenRecording && host.platform === 'macos')
         throw new Error(t('conn.needScreenPerm'));
+      let syntheticVirtual = false;
+      if (!next && host.platform === 'windows' && host.virtualDisplayOnly && host.virtualDisplays !== false) {
+        syntheticVirtual = true;
+        next = {
+          id: 'virtual',
+          name: 'Virtual Display',
+          width: 1920,
+          height: 1080,
+          pixelWidth: 1920,
+          pixelHeight: 1080,
+          isVirtual: true,
+        };
+      }
       if (!next) {
         showNoDisplay(host);
         return;
@@ -350,7 +363,7 @@ function startViewer() {
       if (fellBackFromRoute) {
         history.replaceState(null, '', '/display/' + encodeURIComponent(next.id));
       }
-      await selectDisplay(next, false, generation);
+      await selectDisplay(next, false, generation, !syntheticVirtual);
     } catch (error) {
       if (!isSelectionCurrent(generation)) return;
       if (error.status === 401 || error.authRequired) {
@@ -499,6 +512,7 @@ function startViewer() {
   session = initSession({
     getOfferFps: () => Math.min(hostRefreshTier(), viewerHzPending ? 120 : viewerHz),
     touchViewer,
+    phoneViewer,
     getHost,
     getDisplay,
     getPrefs,
@@ -514,6 +528,41 @@ function startViewer() {
       }
     },
     onDisplayChange: createDisplayConfigHandler,
+    onOfferDisplay: (offerDisplay) => {
+      if (!offerDisplay?.id) return;
+      const prevId = display?.id;
+      display = offerDisplay;
+      if (host) {
+        const existing = Array.isArray(host.displays) ? host.displays : [];
+        const nextDisplays = host.virtualDisplayOnly
+          ? [offerDisplay]
+          : (existing.some((d) => d.id === offerDisplay.id)
+              ? existing.map((d) => (d.id === offerDisplay.id ? offerDisplay : d))
+              : [...existing, offerDisplay]);
+        host = {
+          ...host,
+          displays: nextDisplays,
+          virtualDisplayIsolated: host.virtualDisplayOnly ? true : host.virtualDisplayIsolated,
+        };
+      }
+      syncCursorBaked();
+      if (offerDisplay.id !== prevId) {
+        writeStorage('localStorage', 'tailremote.lastDisplay', offerDisplay.id);
+        const path = '/display/' + encodeURIComponent(offerDisplay.id) + location.search;
+        if (location.pathname !== path) history.replaceState(null, '', path);
+        session.claimTab(offerDisplay.id);
+      }
+      document.title =
+        host?.displays?.length > 1
+          ? host.name + ' · ' + offerDisplay.name + ' · TailRemote'
+          : (host?.name ? host.name + ' · TailRemote' : document.title);
+      setLabel('displayButton', offerDisplay.name);
+      $('displayButton').title = t('toolbar.displayTitle');
+      displaySwitcher?.refresh();
+      refreshBadges();
+      if (!touchViewer && prefs) zoom.setViewMode(prefs.view);
+      overlay.refreshHud();
+    },
     onSessionReady: applyViewerFps,
     getInput: () => input,
     getTransfer: () => transfer,
@@ -564,6 +613,7 @@ function startViewer() {
     } catch (error) {
       if (!isSelectionCurrent(generation)) return;
       if (error.code === 'vdd-not-installed') overlay.showConnection(error.message, true);
+      else if (error.code === 'vdd-disabled') overlay.showConnection(t('conn.vddDisabled'), true);
       else overlay.showConnection(t('conn.failed'), true, { context: 'Add virtual display', error: error.detail || error.message || String(error) });
       button.hidden = false;
     } finally {

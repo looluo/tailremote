@@ -39,6 +39,8 @@
   "conn.diagNoVideo": "已連線 · 等待畫面…",
   "conn.diagDecode": "已連線 · 正在啟動畫面…",
   "conn.addVirtual": "新增虛擬顯示器",
+  "conn.vddNotInstalled": "此 Windows 主機尚未安裝虛擬顯示器驅動程式。請在 Windows 版 TailRemote 中安裝，或關閉「僅虛擬螢幕」。",
+  "conn.vddDisabled": "此 Windows 主機的虛擬顯示器驅動程式已停用。請在裝置管理員中啟用，或在 TailRemote 中關閉「僅虛擬螢幕」。",
   "conn.sameDevice": "這是你目前的本機桌面，請從 TailRemote 選單選擇其他裝置。",
   "conn.displayGone": "此顯示器已中斷連線。",
   "conn.needScreenPerm": "請在主機開啟「螢幕錄製」權限以檢視桌面。",

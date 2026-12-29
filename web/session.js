@@ -1,6 +1,6 @@
 import { codecName, createHevcFallbackTracker, createJitterBufferController, hasMain10HEVC, shouldPreferHdr, setViewerOffer, sortVideoCodecs, supportsEfficientHEVC } from './codec.js';
 import { api, getClientId } from './api.js';
-import { resolveOfferMaxSize } from './display-mode.js';
+import { resolveOfferMaxSize, viewerMatchTarget } from './display-mode.js';
 import { t } from './i18n.js';
 import { inputSender } from './input.js';
 import { decodeHostMessage } from './input-sender.js';
@@ -23,6 +23,7 @@ const ALLOWED_CURSOR_SHAPES = new Set([
 
 export function initSession({
   touchViewer,
+  phoneViewer = false,
   getHost,
   getDisplay,
   getPrefs,
@@ -31,6 +32,7 @@ export function initSession({
   scheduleHide,
   onFirstFrame,
   onDisplayChange,
+  onOfferDisplay,
   onSessionReady,
   getInput,
   getTransfer,
@@ -567,10 +569,21 @@ export function initSession({
         }
       };
       const transceiver = pc.addTransceiver('video', { direction: 'recvonly' });
-      const streamGeometry = {
-        pixelWidth: Math.max(2, Math.floor(Math.round(display.pixelWidth) / 2) * 2),
-        pixelHeight: Math.max(2, Math.floor(Math.round(display.pixelHeight) / 2) * 2),
-      };
+      const shouldSendViewerTarget =
+        host.platform === 'windows' &&
+        host.virtualDisplayOnly &&
+        !phoneViewer &&
+        !(host.virtualDisplayIsolated && display.isVirtual);
+      const virtualTarget = shouldSendViewerTarget
+        ? viewerMatchTarget('windows', { virtual: true })
+        : null;
+      const useVirtualTarget = Boolean(virtualTarget && virtualTarget.width > 0 && virtualTarget.height > 0);
+      const streamGeometry = useVirtualTarget
+        ? { pixelWidth: virtualTarget.width, pixelHeight: virtualTarget.height }
+        : {
+            pixelWidth: Math.max(2, Math.floor(Math.round(display.pixelWidth) / 2) * 2),
+            pixelHeight: Math.max(2, Math.floor(Math.round(display.pixelHeight) / 2) * 2),
+          };
       const requestFps = prefs.fps;
       const offerFps = getOfferFps();
       let autoHEVC = !preferHdr && effectiveCodec === 'auto' &&
@@ -612,6 +625,10 @@ export function initSession({
         request.maxWidth = maxSize.maxWidth;
         request.maxHeight = maxSize.maxHeight;
       }
+      if (useVirtualTarget) {
+        request.viewerWidth = virtualTarget.width;
+        request.viewerHeight = virtualTarget.height;
+      }
       session.offerMaxSize = maxSize ? { maxWidth: maxSize.maxWidth, maxHeight: maxSize.maxHeight } : null;
       session.fps = request.fps;
       const answer = await api('/api/offer', 'POST', request);
@@ -619,6 +636,9 @@ export function initSession({
       if (generation !== version) {
         retire(session);
         return;
+      }
+      if (answer.display && typeof answer.display === 'object') {
+        onOfferDisplay?.(answer.display);
       }
       await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
       if (generation !== version) return;
@@ -638,6 +658,21 @@ export function initSession({
         suppressAutoReconnect = true;
         clearAutoReconnect(true);
         ov()?.showLocked();
+      } else if (error.code === 'vdd-not-installed') {
+        suppressAutoReconnect = true;
+        clearAutoReconnect(true);
+        ov()?.showConnection(t('conn.vddNotInstalled'), true);
+      } else if (error.code === 'vdd-disabled') {
+        suppressAutoReconnect = true;
+        clearAutoReconnect(true);
+        ov()?.showConnection(t('conn.vddDisabled'), true);
+      } else if (typeof error.code === 'string' && error.code.startsWith('vdd-')) {
+        suppressAutoReconnect = true;
+        clearAutoReconnect(true);
+        ov()?.showConnection(t('conn.failed'), true, {
+          context: 'Virtual display isolation',
+          error: error.detail || error.message || error.code,
+        });
       } else if (error.code === 'reverse-control') {
         suppressAutoReconnect = true;
         clearAutoReconnect(true);

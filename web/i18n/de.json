@@ -39,6 +39,8 @@
   "conn.diagNoVideo": "Verbunden · Warten auf Video…",
   "conn.diagDecode": "Verbunden · Video wird gestartet…",
   "conn.addVirtual": "Virtuellen Bildschirm hinzufügen",
+  "conn.vddNotInstalled": "Der Treiber für den virtuellen Bildschirm ist auf diesem Windows-Host nicht installiert. Installiere ihn in der TailRemote-App unter Windows oder deaktiviere „Virt. Bildschirm“.",
+  "conn.vddDisabled": "Der Treiber für den virtuellen Bildschirm ist auf diesem Windows-Host deaktiviert. Aktiviere ihn im Geräte-Manager oder deaktiviere „Virt. Bildschirm“ in TailRemote.",
   "conn.sameDevice": "Das ist dein eigener Desktop. Wähle im TailRemote-Menü ein anderes Gerät.",
   "conn.displayGone": "Dieser Bildschirm ist nicht mehr verbunden.",
   "conn.needScreenPerm": "Aktiviere die Bildschirmaufnahme auf dem Host.",

@@ -39,6 +39,8 @@
   "conn.diagNoVideo": "Connecté · en attente de la vidéo…",
   "conn.diagDecode": "Connecté · démarrage de la vidéo…",
   "conn.addVirtual": "Ajouter un écran virtuel",
+  "conn.vddNotInstalled": "Le pilote d’écran virtuel n’est pas installé sur cet hôte Windows. Installez-le dans l’application TailRemote sous Windows ou désactivez « Écran virtuel ».",
+  "conn.vddDisabled": "Le pilote d’écran virtuel est désactivé sur cet hôte Windows. Activez-le dans le Gestionnaire de périphériques ou désactivez « Écran virtuel » dans TailRemote.",
   "conn.sameDevice": "Il s’agit de votre propre bureau. Choisissez un autre appareil dans le menu TailRemote.",
   "conn.displayGone": "Cet écran n’est plus connecté.",
   "conn.needScreenPerm": "Activez l’enregistrement de l’écran sur l’hôte.",

@@ -228,7 +228,7 @@ export function installPanels({
         };
 
         const actions = el('div', null, 'displayRowActions');
-        if (d.isVirtual) {
+        if (d.isVirtual && !hostData.virtualDisplayIsolated) {
           const remove = el('button', null, 'rowIconBtn danger');
           remove.type = 'button';
           remove.title = t('panel.removeVirtual');
@@ -394,6 +394,7 @@ export function installPanels({
     const listSignature = (h) =>
       JSON.stringify([
         h.virtualDisplays !== false,
+        Boolean(h.virtualDisplayIsolated),
         (h.displays || []).map((d) => [d.id, d.name, d.width, d.height, d.pixelWidth, d.pixelHeight, Boolean(d.isVirtual), Boolean(d.canRestore)]),
       ]);
     const initialSignature = listSignature(hostSnapshot);

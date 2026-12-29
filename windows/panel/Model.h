@@ -28,10 +28,23 @@ struct Peer {
 struct DirectAddress {
     std::wstring label, url, shareUrl, qrUrl;
 };
+struct PendingSettings {
+    std::optional<bool> launchAtLogin;
+    std::optional<bool> virtualDisplayOnly;
+    bool any() const { return launchAtLogin.has_value() || virtualDisplayOnly.has_value(); }
+    void reset() {
+        launchAtLogin.reset();
+        virtualDisplayOnly.reset();
+    }
+};
 struct Snapshot {
     std::wstring name, networkError, url;
     int displays = 0, connections = 0;
     bool reachable = false, login = false, remoteUnlock = false, writeFailed = false;
+    bool virtualDisplayOnly = true;
+    bool virtualDisplayIsolated = false;
+    bool virtualDisplayDriverInstalled = false;
+    bool virtualDisplayDriverDisabled = false;
     bool directEnabled = false;
     int directPort = 7444;
     std::string directToken;
@@ -117,16 +130,17 @@ inline tv::JsonDoc request(const tv::http::Connection &connection, const wchar_t
     if (!doc) return fail("invalid response");
     return doc;
 }
-inline Snapshot fetch(std::optional<bool> setting) {
+inline Snapshot fetch(PendingSettings setting) {
     Snapshot s;
-    s.writeFailed = setting.has_value();
+    s.writeFailed = setting.any();
     s.remoteUnlock = serviceInstalled();
     auto conn = tv::http::connectDirect(L"127.0.0.1", apiPort(), 2000, 2000, 2000, 4000);
     if (!conn)
         return s;
-    if (setting) {
+    if (setting.any()) {
         auto body = tv::MutJsonDoc::object();
-        body.root().set("launchAtLogin", *setting);
+        if (setting.launchAtLogin) body.root().set("launchAtLogin", *setting.launchAtLogin);
+        if (setting.virtualDisplayOnly) body.root().set("virtualDisplayOnly", *setting.virtualDisplayOnly);
         if (request(conn, L"/api/settings", body.dump()))
             s.writeFailed = false;
     }
@@ -148,6 +162,10 @@ inline Snapshot fetch(std::optional<bool> setting) {
     });
     s.login = status.boolean("launchAtLogin", false);
     s.remoteUnlock = status.boolean("remoteUnlock", s.remoteUnlock);
+    s.virtualDisplayOnly = status.boolean("virtualDisplayOnly", true);
+    s.virtualDisplayIsolated = status.boolean("virtualDisplayIsolated", false);
+    s.virtualDisplayDriverInstalled = status.boolean("virtualDisplayDriverInstalled", false);
+    s.virtualDisplayDriverDisabled = status.boolean("virtualDisplayDriverDisabled", false);
     if (auto d = status["direct"]; d.isObject()) {
         s.directEnabled = d.boolean("enabled", false);
         s.directPort = d.i32("port", 7444);

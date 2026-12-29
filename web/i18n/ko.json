@@ -39,6 +39,8 @@
   "conn.diagNoVideo": "연결됨 · 비디오 대기 중…",
   "conn.diagDecode": "연결됨 · 비디오 시작 중…",
   "conn.addVirtual": "가상 디스플레이 추가",
+  "conn.vddNotInstalled": "이 Windows 호스트에 가상 디스플레이 드라이버가 설치되어 있지 않습니다. Windows용 TailRemote 앱에서 설치하거나 '가상 화면만'을 끄세요.",
+  "conn.vddDisabled": "이 Windows 호스트에서 가상 디스플레이 드라이버가 비활성화되어 있습니다. 장치 관리자에서 활성화하거나 TailRemote에서 '가상 화면만'을 끄세요.",
   "conn.sameDevice": "현재 사용 중인 데스크톱입니다. TailRemote 메뉴에서 다른 기기를 선택하세요.",
   "conn.displayGone": "이 디스플레이의 연결이 끊어졌습니다.",
   "conn.needScreenPerm": "호스트에서 화면 기록 권한을 허용하세요.",

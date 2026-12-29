@@ -157,11 +157,19 @@ LRESULT handlePanelAppMessage(HWND w, UINT msg, WPARAM a, LPARAM b) {
     case vddInstallDone: {
         std::unique_ptr<tv::vdd::InstallResult> res((tv::vdd::InstallResult *)b);
         vddBusy = false;
+        const bool enableVirtOnly = dialogs.enableVirtualOnlyAfterVddInstall;
+        dialogs.enableVirtualOnlyAfterVddInstall = false;
         if (!window || !IsWindow(w))
             return 0;
         if (res && res->ok) {
             if (vddWindow)
                 DestroyWindow(vddWindow);
+            if (enableVirtOnly) {
+                pending.virtualDisplayOnly = true;
+                model.virtualDisplayOnly = true;
+                settingsBusy = true;
+                render();
+            }
             refresh();
             return 0;
         }
@@ -315,11 +323,11 @@ LRESULT handlePanelAppMessage(HWND w, UINT msg, WPARAM a, LPARAM b) {
         std::unique_ptr<Snapshot> result((Snapshot *)b);
         busy = false;
         if (a)
-            settingsBusy = false;
+            settingsBusy = pending.any();
         if (!window || !IsWindow(w) || !result)
             return 0;
         apply(std::move(*result));
-        if (pending)
+        if (pending.any())
             refresh();
         return 0;
     }
