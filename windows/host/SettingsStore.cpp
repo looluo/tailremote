@@ -343,6 +343,16 @@ bool ensurePrivateMachineDirAcl(const std::wstring& dir, const std::wstring& fil
     return true;
 }
 
+bool isValidStateFileName(const wchar_t* name) {
+    if (!name || !*name) return false;
+    const std::wstring_view sv(name);
+    if (sv == L"." || sv == L"..") return false;
+    for (wchar_t ch : sv) {
+        if (ch == L'\\' || ch == L'/' || ch == L':') return false;
+    }
+    return true;
+}
+
 std::wstring resolveSettingsPath() {
     return knownFolderPath(FOLDERID_ProgramData, nullptr);
 }
@@ -419,7 +429,7 @@ bool restoreServiceUserAccess() {
     if (dir.empty()) return false;
     if (GetFileAttributesW(dir.c_str()) != INVALID_FILE_ATTRIBUTES) {
         if (!securePathHandle(dir, true, true, &sid)) return false;
-        for (const auto& file : {path, fs::join(dir, L"local.key")}) {
+        for (const auto& file : {path, fs::join(dir, L"local.key"), fs::join(dir, L"display-isolation.bin")}) {
             if (GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES &&
                 !securePathHandle(file, false, true, &sid)) return false;
         }
@@ -541,6 +551,79 @@ bool update(const std::function<void(MutJsonVal)>& mutate, std::string* err) {
         return false;
     }
     return true;
+}
+
+bool readBinaryState(const wchar_t* fileName, std::string& out) {
+    out.clear();
+    if (!isValidStateFileName(fileName)) return false;
+    std::lock_guard lock(gSettingsMutex);
+    const auto settingsPath = resolveSettingsPath();
+    if (settingsPath.empty()) return false;
+    const auto parent = fs::parentPath(settingsPath);
+    const auto path = fs::join(parent, fileName);
+    if (parent.empty() || isPathReparsePoint(parent) || isPathReparsePoint(path)) return false;
+    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return false;
+    if (!ensurePrivateMachineDirAcl(parent, path)) return false;
+    out = readFileBytes(path);
+    return !out.empty();
+}
+
+bool writeBinaryState(const wchar_t* fileName, std::string_view payload, std::string* err) {
+    if (!isValidStateFileName(fileName)) {
+        if (err) *err = "Invalid state filename";
+        return false;
+    }
+    std::lock_guard lock(gSettingsMutex);
+    const auto settingsPath = resolveSettingsPath();
+    if (settingsPath.empty()) {
+        if (err) *err = "Could not resolve state directory";
+        return false;
+    }
+    const auto parent = fs::parentPath(settingsPath);
+    const auto path = fs::join(parent, fileName);
+    if (parent.empty() || isPathReparsePoint(parent) || isPathReparsePoint(path)) {
+        if (err) *err = "Invalid state file path";
+        return false;
+    }
+    if (!createPrivateDirectory(parent) || !ensurePrivateMachineDirAcl(parent, path)) {
+        if (err) *err = "Could not secure state directory";
+        return false;
+    }
+    if (!writeAtomicNoReparse(path, payload, "state file", err)) {
+        return false;
+    }
+    if (!securePathHandle(path, false)) {
+        if (err) *err = "Could not secure state file";
+        return false;
+    }
+    return true;
+}
+
+void removeBinaryState(const wchar_t* fileName) {
+    if (!isValidStateFileName(fileName)) return;
+    std::lock_guard lock(gSettingsMutex);
+    const auto settingsPath = resolveSettingsPath();
+    if (settingsPath.empty()) return;
+    const auto parent = fs::parentPath(settingsPath);
+    if (parent.empty() || isPathReparsePoint(parent)) return;
+    const auto path = fs::join(parent, fileName);
+    if (path.empty() || isPathReparsePoint(path)) return;
+    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    if (!ensurePrivateMachineDirAcl(parent, {})) return;
+    DeleteFileW(path.c_str());
+}
+
+bool hasBinaryState(const wchar_t* fileName) {
+    if (!isValidStateFileName(fileName)) return false;
+    std::lock_guard lock(gSettingsMutex);
+    const auto settingsPath = resolveSettingsPath();
+    if (settingsPath.empty()) return false;
+    const auto parent = fs::parentPath(settingsPath);
+    if (parent.empty() || isPathReparsePoint(parent)) return false;
+    const auto path = fs::join(parent, fileName);
+    if (path.empty() || isPathReparsePoint(path)) return false;
+    const DWORD attrs = GetFileAttributesW(path.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 
 std::string generateLocalKey() {

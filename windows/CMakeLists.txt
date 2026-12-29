@@ -126,6 +126,7 @@ if(MSVC)
 endif()
 
 add_library(host STATIC
+  host/DisplayIsolation.cpp
   host/DisplayModes.cpp
   host/transfer/DropTargetProbe.cpp
   host/Host.cpp
@@ -227,6 +228,10 @@ if(TAILREMOTE_BUILD_TESTS)
   target_include_directories(test_capture_fit PRIVATE host)
   add_test(NAME test_capture_fit COMMAND test_capture_fit)
 
+  add_executable(test_display_isolation tests/test_display_isolation.cpp)
+  target_include_directories(test_display_isolation PRIVATE host)
+  add_test(NAME test_display_isolation COMMAND test_display_isolation)
+
   add_executable(test_software_pipeline tests/test_software_pipeline.cpp)
   target_link_libraries(test_software_pipeline PRIVATE media gdi32 user32)
   add_test(NAME test_software_pipeline COMMAND test_software_pipeline)
@@ -324,7 +329,7 @@ if(TAILREMOTE_BUILD_TESTS)
   add_test(NAME test_wgc_seh COMMAND test_wgc_seh)
 
   if(MSVC)
-    foreach(_tv_test test_json test_capture_fit test_software_pipeline test_encoder_async test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_stylus test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_peers_auth test_peer_discovery test_wgc_seh)
+    foreach(_tv_test test_json test_capture_fit test_display_isolation test_software_pipeline test_encoder_async test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_stylus test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_peers_auth test_peer_discovery test_wgc_seh)
       target_compile_options(${_tv_test} PRIVATE /utf-8)
     endforeach()
   endif()

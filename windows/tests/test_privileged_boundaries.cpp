@@ -1,5 +1,6 @@
 #include "Firewall.h"
 #include "ProtectedFs.h"
+#include "SettingsStore.h"
 #include "VirtualDisplay.h"
 #include "updater/Updater.h"
 #include "../installer/InstallerInternal.h"
@@ -461,6 +462,23 @@ int main() {
 
     // 6. Service install path & executable trust
     if (int rc = testServiceDirectoryTrust(); rc != 0) return rc;
+
+    // 7. SettingsStore binary state filename traversal rejection
+    {
+        const wchar_t* const kBadNames[] = {
+            nullptr, L"", L".", L"..", L"../foo", L"..\\foo", L"a\\b", L"a/b", L"C:x", L"foo:bar",
+        };
+        for (const wchar_t* bad : kBadNames) {
+            std::string err;
+            CHECK(!settings::writeBinaryState(bad, "payload", &err));
+            CHECK(!err.empty());
+            std::string out = "sentinel";
+            CHECK(!settings::readBinaryState(bad, out));
+            CHECK(out.empty());
+            CHECK(!settings::hasBinaryState(bad));
+            settings::removeBinaryState(bad);
+        }
+    }
 
     std::printf("PASS: test_privileged_boundaries\n");
     return 0;

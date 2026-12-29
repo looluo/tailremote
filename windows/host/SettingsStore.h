@@ -24,6 +24,11 @@ bool restoreServiceUserAccess();
 // Holds a process-wide mutex across read -> mutate -> atomic temp-file replace.
 bool update(const std::function<void(MutJsonVal)>& mutate, std::string* err = nullptr);
 
+bool readBinaryState(const wchar_t* fileName, std::string& out);
+bool writeBinaryState(const wchar_t* fileName, std::string_view payload, std::string* err = nullptr);
+void removeBinaryState(const wchar_t* fileName);
+bool hasBinaryState(const wchar_t* fileName);
+
 std::string generateLocalKey();
 bool isValidLocalKey(std::string_view key);
 std::wstring defaultLocalKeyPath();
