@@ -136,6 +136,8 @@ int emitStatus(const JsonDoc& statusDoc, bool includePeers) {
         const bool vddInstalled = status.boolean("virtualDisplayDriverInstalled", false);
         const bool vddDisabled = status.boolean("virtualDisplayDriverDisabled", false);
         const char* vdd = vdd::policy::cliVddStatusLabel(vddInstalled, vddDisabled);
+        const bool virtualOnly = status.boolean("virtualDisplayOnly", true);
+        const bool virtualIsolated = status.boolean("virtualDisplayIsolated", false);
         if (vddDisabled) {
             hints.push_back("Virtual Display Driver is disabled in Device Manager. Enable it under Display adapters to add a virtual display.");
         }
@@ -147,7 +149,11 @@ int emitStatus(const JsonDoc& statusDoc, bool includePeers) {
         const char* arch = "x86";
 #endif
         std::string hostLine = "Windows " + windowsVersionString() + " (" + arch +
-                               "), service=" + service + ", codecs=" + codecs + ", vdd=" + vdd;
+                               "), service=" + service + ", codecs=" + codecs + ", vdd=" + vdd +
+                               ", virtualOnly=" + (virtualOnly ? "on" : "off");
+        if (virtualIsolated) {
+            hostLine += " (isolated)";
+        }
         if (status["lastServiceChildExitCode"].isNum()) {
             hostLine += ", lastChildExit=" + std::to_string(status.i64("lastServiceChildExitCode", 0));
             const std::string exitAt = status.str("lastServiceChildExitAt");

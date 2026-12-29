@@ -39,6 +39,8 @@
   "conn.diagNoVideo": "接続済み · 映像を待機中…",
   "conn.diagDecode": "接続済み · 映像を開始中…",
   "conn.addVirtual": "仮想ディスプレイを追加",
+  "conn.vddNotInstalled": "この Windows ホストに仮想ディスプレイドライバーがインストールされていません。Windows 版 TailRemote でインストールするか、「仮想画面のみ」をオフにしてください。",
+  "conn.vddDisabled": "この Windows ホストで仮想ディスプレイドライバーが無効になっています。デバイスマネージャーで有効にするか、TailRemote で「仮想画面のみ」をオフにしてください。",
   "conn.sameDevice": "このデバイス自身のデスクトップです。TailRemote メニューから別のデバイスを選択してください。",
   "conn.displayGone": "このディスプレイは切断されました。",
   "conn.needScreenPerm": "ホスト側で「画面収録」権限を許可してください。",

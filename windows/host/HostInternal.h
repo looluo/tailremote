@@ -1,5 +1,6 @@
 #pragma once
 #include "DirectNetwork.h"
+#include "DisplayIsolation.h"
 #include "rtc/Session.h"
 #include "Tailnet.h"
 #include "transfer/Transfer.h"
@@ -37,6 +38,7 @@ struct HostState {
     std::wstring web;
     std::mutex mutex;
     std::mutex displayModeMutex;
+    DisplayIsolation displayIsolation;
     Tailnet net;
     PeerCache peerCache;
     DirectConfig directCfg;
@@ -50,6 +52,8 @@ struct HostState {
     Transfer transfer;
     updater::RemoteManager updaterMgr;
     SessionMap sessions;
+    size_t activatingOffers = 0;
+    uint64_t isolationGeneration = 0;
     bool restorePending = false;
     std::optional<std::chrono::steady_clock::time_point> idleSince;
     std::function<bool(const Req&)> local;

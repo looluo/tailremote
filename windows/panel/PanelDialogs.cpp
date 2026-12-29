@@ -464,9 +464,10 @@ LRESULT CALLBACK vddProc(HWND w, UINT msg, WPARAM a, LPARAM b) {
             UpdateWindow(w);
             HWND owner = mainWindow;
             HWND dlg = w;
-            std::thread([owner, dlg] {
+            const bool createDisplay = (dialogs.vddInstallMode == VddInstallMode::DriverAndDisplay);
+            std::thread([owner, dlg, createDisplay] {
                 auto res = std::make_unique<tv::vdd::InstallResult>(
-                    tv::vdd::downloadAndInstallDriver(dlg, 1920, 1080, true, [owner](const std::string &stage) {
+                    tv::vdd::downloadAndInstallDriver(dlg, 1920, 1080, createDisplay, [owner](const std::string &stage) {
                         WPARAM code = (stage == "downloading") ? 0 : (stage == "verifying") ? 1 : 2;
                         PostMessageW(owner, vddStageMsg, code, 0);
                     }));
@@ -487,12 +488,16 @@ LRESULT CALLBACK vddProc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         dialogs.vddInstallBtn = nullptr;
         dialogs.vddCancelBtn = nullptr;
         dialogs.vddWindow = nullptr;
+        if (!dialogs.vddBusy) {
+            dialogs.enableVirtualOnlyAfterVddInstall = false;
+        }
         return 0;
     }
     return DefWindowProcW(w, msg, a, b);
 }
 
-void openVddDialog() {
+void openVddDialog(VddInstallMode mode) {
+    dialogs.vddInstallMode = mode;
     if (dialogs.vddWindow) {
         SetForegroundWindow(dialogs.vddWindow);
         return;

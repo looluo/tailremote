@@ -39,6 +39,8 @@
   "conn.diagNoVideo": "Conectado · esperando vídeo…",
   "conn.diagDecode": "Conectado · iniciando vídeo…",
   "conn.addVirtual": "Añadir pantalla virtual",
+  "conn.vddNotInstalled": "El controlador de pantalla virtual no está instalado en este equipo Windows. Instálalo en la aplicación TailRemote de Windows o desactiva «Pantalla virtual».",
+  "conn.vddDisabled": "El controlador de pantalla virtual está desactivado en este equipo Windows. Actívalo en el Administrador de dispositivos o desactiva «Pantalla virtual» en TailRemote.",
   "conn.sameDevice": "Este es tu propio escritorio. Elige otro equipo en el menú de TailRemote.",
   "conn.displayGone": "Esta pantalla ya no está conectada.",
   "conn.needScreenPerm": "Activa la grabación de pantalla en el host.",

@@ -183,7 +183,7 @@ void refresh() {
     HWND owner = window;
     std::thread([owner, change] {
         auto result = std::make_unique<Snapshot>(fetch(change));
-        if (PostMessageW(owner, fetched, change.has_value(), (LPARAM)result.get()))
+        if (PostMessageW(owner, fetched, change.any(), (LPARAM)result.get()))
             result.release();
     }).detach();
 }
@@ -599,7 +599,31 @@ void activate(int id) {
         return;
     }
     case Login: {
-        pending = !model.login;
+        pending.launchAtLogin = !model.login;
+        settingsBusy = true;
+        render();
+        refresh();
+        return;
+    }
+    case VirtualOnly: {
+        const bool nextVal = !model.virtualDisplayOnly;
+        if (nextVal) {
+            if (model.virtualDisplayDriverDisabled) {
+                MessageBoxW(
+                    window,
+                    L"Virtual Display Driver is disabled in Device Manager. Enable it in Device Manager to use Virtual screen.",
+                    T(tv::i18n::Key::AppTitle).c_str(),
+                    MB_ICONWARNING);
+                return;
+            }
+            if (!model.virtualDisplayDriverInstalled && !model.remoteUnlock && !tv::vdd::isProcessElevated()) {
+                dialogs.enableVirtualOnlyAfterVddInstall = true;
+                openVddDialog(VddInstallMode::DriverOnly);
+                return;
+            }
+        }
+        pending.virtualDisplayOnly = nextVal;
+        model.virtualDisplayOnly = nextVal;
         settingsBusy = true;
         render();
         refresh();

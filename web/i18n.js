@@ -1,4 +1,4 @@
-export const I18N_VERSION = '6f046e375764';
+export const I18N_VERSION = 'b2b4bac539d5';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -58,6 +58,8 @@ const EN_DICT = {
   "conn.diagNoVideo": "Connected · waiting for video…",
   "conn.diagDecode": "Connected · starting video…",
   "conn.addVirtual": "Add virtual display",
+  "conn.vddNotInstalled": "Virtual Display Driver is not installed on this Windows host. Install it in the TailRemote app on Windows, or turn off Virtual screen.",
+  "conn.vddDisabled": "Virtual Display Driver is disabled on this Windows host. Enable it in Device Manager, or turn off Virtual screen in TailRemote.",
   "conn.sameDevice": "This is your own desktop. Choose another desktop from the TailRemote menu.",
   "conn.displayGone": "This display is no longer connected.",
   "conn.needScreenPerm": "Enable Screen Recording on the host to view its desktop.",
@@ -436,7 +438,10 @@ export function localizeError(raw, code, status) {
   }
   if (code === 'no-physical-monitor') return t('mode.noPhysicalMonitor');
   if (code === 'vdd-not-installed') {
-    return "Virtual display isn't installed yet. Add it in TailRemote on Windows.";
+    return t('conn.vddNotInstalled');
+  }
+  if (code === 'vdd-disabled') {
+    return t('conn.vddDisabled');
   }
   if (code === 'reverse-control') {
     return 'Another device is already controlling this host.';

@@ -116,6 +116,12 @@ std::string skippedUpdateVersion() {
         return v.str();
     return {};
 }
+bool virtualDisplayOnly() {
+    auto doc = settings::read();
+    if (auto v = doc["virtualDisplayOnly"]; v.isBool())
+        return v.boolean();
+    return true;
+}
 bool saveSettings(JsonVal settings, std::string* err) {
     if (auto login = settings["launchAtLogin"]; login.isBool()) {
         if (login.boolean()) {
@@ -131,12 +137,18 @@ bool saveSettings(JsonVal settings, std::string* err) {
         }
         markLoginItemConfigured();
     }
-    auto skippedVal = settings["skippedUpdateVersion"];
-    if (skippedVal.isString()) {
+    const auto skippedVal = settings["skippedUpdateVersion"];
+    const auto virtOnlyVal = settings["virtualDisplayOnly"];
+    if (skippedVal.isString() || virtOnlyVal.isBool()) {
         if (!settings::update([&](MutJsonVal root) {
-            auto v = skippedVal.str();
-            if (v.empty()) root.erase("skippedUpdateVersion");
-            else root.set("skippedUpdateVersion", v);
+            if (skippedVal.isString()) {
+                auto v = skippedVal.str();
+                if (v.empty()) root.erase("skippedUpdateVersion");
+                else root.set("skippedUpdateVersion", v);
+            }
+            if (virtOnlyVal.isBool()) {
+                root.set("virtualDisplayOnly", virtOnlyVal.boolean());
+            }
         }, err)) {
             return false;
         }

@@ -330,24 +330,43 @@ void layout() {
 
     layoutDevices();
 
-    // Fixed footer: measure checkbox widths dynamically for right alignment.
     float scaleF = float(dpi * textScale) / 9600.0f;
-    int loginW = std::clamp(int(std::ceil(measureTextWidth(controls[Login].text, fmtRegular.Get()) / scaleF)) + 23, 68, 150);
-    int unlockW =
-        std::clamp(int(std::ceil(measureTextWidth(controls[RemoteUnlock].text, fmtRegular.Get()) / scaleF)) + 23, 68, 150);
-    int gap = 16;
-    int loginX = width - 20 - loginW;
-    int unlockX = loginX - gap - unlockW;
+    auto cbWidth = [&](int id) {
+        return std::clamp(int(std::ceil(measureTextWidth(controls[id].text, fmtRegular.Get()) / scaleF)) + 26, 56, 150);
+    };
+    int loginW = cbWidth(Login);
+    int unlockW = cbWidth(RemoteUnlock);
+    int virtW = cbWidth(VirtualOnly);
     const bool footerIconMode = dialogs.updateApplyBusy || model.updateState != "idle";
-    int verW = footerIconMode
+    int verMinW = footerIconMode ? 26 : 44;
+    int verDesiredW = footerIconMode
         ? 26
         : std::clamp(int(std::ceil(measureTextWidth(controls[FooterVersion].text, fmtMono ? fmtMono.Get() : fmtSmall.Get()) / scaleF)) + 16,
-                     48, std::max(48, unlockX - 32));
+                     verMinW, 88);
+    int gap = 14;
+    int availRight = width - 40 - verDesiredW - 10;
+    int totalCb = loginW + unlockW + virtW + gap * 2;
+    if (totalCb > availRight) {
+        gap = std::max(6, (availRight - (loginW + unlockW + virtW)) / 2);
+        totalCb = loginW + unlockW + virtW + gap * 2;
+    }
+    if (totalCb > availRight) {
+        int budget = std::max(120, availRight - gap * 2);
+        int sumW = loginW + unlockW + virtW;
+        virtW = std::max(40, virtW * budget / sumW);
+        unlockW = std::max(40, unlockW * budget / sumW);
+        loginW = std::max(40, budget - virtW - unlockW);
+    }
+    int loginX = width - 20 - loginW;
+    int unlockX = loginX - gap - unlockW;
+    int virtX = unlockX - gap - virtW;
+    int verW = std::clamp(verDesiredW, verMinW, std::max(verMinW, virtX - 28));
     put(FooterVersion, 20, height - 35, verW, 24);
+    put(VirtualOnly, virtX, height - 35, virtW, 24);
     put(RemoteUnlock, unlockX, height - 35, unlockW, 24);
     put(Login, loginX, height - 35, loginW, 24);
 
-    for (int id : {RemoteUnlock, DirPortPill, DirPasscodeBtn, FooterVersion}) {
+    for (int id : {VirtualOnly, RemoteUnlock, DirPortPill, DirPasscodeBtn, FooterVersion}) {
         TOOLINFOW tool{sizeof tool};
         tool.hwnd = window;
         tool.uId = id;
@@ -387,6 +406,7 @@ struct RenderCache {
     std::wstring footerTooltip;
     bool login = false;
     bool remoteUnlock = false;
+    bool virtualDisplayOnly = true;
     bool fastPoll = false;
     size_t peerCount = 0;
     bool tsAiCopied = false;
@@ -426,9 +446,11 @@ void render(bool forceLayout) {
         set(TsOpenConsole, T(tv::i18n::Key::TailscaleOpenConsole));
         set(TsGetTailscale, T(tv::i18n::Key::TailscaleGetTailscale));
         set(PeersTitle, T(tv::i18n::Key::SectionMyDevices));
+        set(VirtualOnly, T(tv::i18n::Key::VirtualOnlyLabel));
         set(RemoteUnlock, T(tv::i18n::Key::RemoteUnlockLabel));
         set(Login, T(tv::i18n::Key::LaunchAtLoginLabel));
         set(NoInterface, T(tv::i18n::Key::DirectStatusNoInterface));
+        updateTooltipText(VirtualOnly, T(tv::i18n::Key::VirtualOnlyTooltip));
         updateTooltipText(RemoteUnlock, T(tv::i18n::Key::RemoteUnlockTooltip));
         updateTooltipText(DirPortPill, T(tv::i18n::Key::DirectPortTooltip));
         updateTooltipText(DirPasscodeBtn, T(tv::i18n::Key::DirectPasscodeTooltip));
@@ -651,10 +673,15 @@ void render(bool forceLayout) {
     }
 
     enableIfChanged(Login, model.reachable && !settingsBusy);
+    enableIfChanged(VirtualOnly, model.reachable && !settingsBusy);
     enableIfChanged(RemoteUnlock, !serviceBusy);
     if (!c.initialized || model.login != c.login) {
         c.login = model.login;
         invalidateControl(Login);
+    }
+    if (!c.initialized || model.virtualDisplayOnly != c.virtualDisplayOnly) {
+        c.virtualDisplayOnly = model.virtualDisplayOnly;
+        invalidateControl(VirtualOnly);
     }
     if (!c.initialized || model.remoteUnlock != c.remoteUnlock) {
         c.remoteUnlock = model.remoteUnlock;
@@ -681,6 +708,8 @@ void apply(Snapshot next) {
     if (directToggleInFlight || desiredDirectEnabled.has_value()) {
         next.directEnabled = desiredDirectEnabled.value_or(model.directEnabled);
     }
+    if (pending.virtualDisplayOnly) next.virtualDisplayOnly = *pending.virtualDisplayOnly;
+    if (pending.launchAtLogin) next.login = *pending.launchAtLogin;
     const bool tsWentOffline = !model.url.empty() && next.url.empty();
     const bool tsCameOnline = model.url.empty() && !next.url.empty();
     if (next.reachable) {
@@ -709,7 +738,7 @@ void apply(Snapshot next) {
     if (tsWentOffline || tsCameOnline)
         beginDiscovery();
     if (model.writeFailed)
-        MessageBoxW(window, T(tv::i18n::Key::ErrUpdateLogin).c_str(), T(tv::i18n::Key::AppTitle).c_str(),
+        MessageBoxW(window, T(tv::i18n::Key::ErrUpdateSettings).c_str(), T(tv::i18n::Key::AppTitle).c_str(),
                     MB_ICONWARNING);
 }
 

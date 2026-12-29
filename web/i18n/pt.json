@@ -39,6 +39,8 @@
   "conn.diagNoVideo": "Conectado · aguardando vídeo…",
   "conn.diagDecode": "Conectado · iniciando vídeo…",
   "conn.addVirtual": "Adicionar tela virtual",
+  "conn.vddNotInstalled": "O driver de tela virtual não está instalado neste host Windows. Instale-o no aplicativo TailRemote no Windows ou desative «Tela virtual».",
+  "conn.vddDisabled": "O driver de tela virtual está desativado neste host Windows. Ative-o no Gerenciador de Dispositivos ou desative «Tela virtual» no TailRemote.",
   "conn.sameDevice": "Este é o seu próprio computador. Escolha outro no menu do TailRemote.",
   "conn.displayGone": "Esta tela não está mais conectada.",
   "conn.needScreenPerm": "Ative a Gravação de Tela no host para ver a área de trabalho.",

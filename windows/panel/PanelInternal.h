@@ -58,6 +58,7 @@ enum ID {
     Copy = 11,
     Login = 13,
     RemoteUnlock = 15,
+    VirtualOnly = 16,
     TabTailscale = 20,
     TabDirect = 21,
     DirToggle = 22,
@@ -79,6 +80,7 @@ enum ID {
 enum class PopoverKind { Port, Passcode };
 enum PopoverID { PopoverEdit = 151, PopoverApply = 152, PopoverRegenerate = 153 };
 enum VddID { VddInstall = 301, VddCancel = 302 };
+enum class VddInstallMode : uint8_t { DriverAndDisplay, DriverOnly };
 
 enum class ShareTab { Tailscale, Direct };
 
@@ -134,6 +136,8 @@ struct DialogState {
 
     HWND vddWindow = nullptr, vddStatusLbl = nullptr, vddInstallBtn = nullptr, vddCancelBtn = nullptr;
     bool vddBusy = false;
+    VddInstallMode vddInstallMode = VddInstallMode::DriverAndDisplay;
+    bool enableVirtualOnlyAfterVddInstall = false;
 };
 
 extern ThemeState theme;
@@ -202,7 +206,7 @@ void openPortPopover();
 void applyPortFromPopover();
 void openPasscodePopover();
 LRESULT CALLBACK vddProc(HWND w, UINT msg, WPARAM a, LPARAM b);
-void openVddDialog();
+void openVddDialog(VddInstallMode mode = VddInstallMode::DriverAndDisplay);
 void startUpdateCheck(bool manual);
 void promptAvailableUpdate();
 void startUpdateInstall();
