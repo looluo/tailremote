@@ -113,6 +113,10 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         if (!state.directCfg.token.empty()) saveDirectConfig(state.directCfg);
     }
     state.restorePending = state.physicalModes;
+    if (state.physicalModes) {
+        std::lock_guard modeLock(state.displayModeMutex);
+        state.displayIsolation.reconcileOnStartup();
+    }
 
     http::Server server;
     if (!server.wsaOk()) {
@@ -424,9 +428,27 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         auto bodyDoc = parseBody(r.body);
         if (!bodyDoc) return replyError(res, "Invalid JSON body", 400);
         auto body = bodyDoc.root();
+        const bool turningOffVirtOnly = body["virtualDisplayOnly"].isBool() && !body.boolean("virtualDisplayOnly");
         std::string saveErr;
         if (!saveSettings(body, &saveErr)) {
             return replyError(res, saveErr.empty() ? "Could not save settings" : saveErr, 400);
+        }
+        if (turningOffVirtOnly && state.physicalModes) {
+            std::vector<std::shared_ptr<Session>> toNotify;
+            {
+                std::lock_guard modeLock(state.displayModeMutex);
+                {
+                    std::lock_guard lock(mutex);
+                    ++state.isolationGeneration;
+                }
+                if (state.displayIsolation.isIsolated()) {
+                    state.displayIsolation.restoreIfNeeded();
+                    std::lock_guard lock(mutex);
+                    toNotify.reserve(sessions.size());
+                    for (const auto& [k, active] : sessions) toNotify.push_back(active.session);
+                }
+            }
+            for (const auto& s : toNotify) s->displayChanged();
         }
         auto outDoc = MutJsonDoc::object();
         outDoc.root().set("ok", true);
@@ -531,7 +553,8 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                         }
                     }
                     hasSessions = !sessions.empty();
-                    if (restorePending && sessions.empty()) {
+                    if ((restorePending || state.displayIsolation.isIsolated()) &&
+                        sessions.empty() && state.activatingOffers == 0) {
                         auto now=Clock::now();
                         if (!idleSince) idleSince=now;
                         if (now-*idleSince >= std::chrono::seconds(3)) {
@@ -541,11 +564,25 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 }
                 if (shouldRestore) {
                     std::lock_guard modeLock(state.displayModeMutex);
-                    std::lock_guard lock(mutex);
-                    if (restorePending && sessions.empty() &&
-                        idleSince && (Clock::now() - *idleSince >= std::chrono::seconds(3))) {
-                        restorePending = !restoreModes();
-                        idleSince = Clock::now();
+                    bool stillIdle = false;
+                    {
+                        std::lock_guard lock(mutex);
+                        stillIdle = (restorePending || state.displayIsolation.isIsolated()) &&
+                                    sessions.empty() && state.activatingOffers == 0 &&
+                                    idleSince && (Clock::now() - *idleSince >= std::chrono::seconds(3));
+                    }
+                    if (stillIdle) {
+                        const bool isoDone = state.displayIsolation.restoreIfNeeded();
+                        const bool modesDone = restoreModes();
+                        std::lock_guard lock(mutex);
+                        if (sessions.empty() && state.activatingOffers == 0) {
+                            restorePending = !(isoDone && modesDone);
+                            if (restorePending) {
+                                idleSince = Clock::now();
+                            } else {
+                                idleSince.reset();
+                            }
+                        }
                     }
                 }
                 // Release expired sessions outside `mutex`.
@@ -619,7 +656,11 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     directMdns.stop();
     updaterMgr.setOnStateChanged(nullptr);
     sessions.clear();
-    if (state.physicalModes) restoreModes();
+    if (state.physicalModes) {
+        std::lock_guard modeLock(state.displayModeMutex);
+        state.displayIsolation.restoreIfNeeded();
+        restoreModes();
+    }
     return true;
 }
 }

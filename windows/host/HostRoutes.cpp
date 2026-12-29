@@ -223,6 +223,8 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         auto outputs = available();
         const auto vddState = vdd::queryDriverState();
         const bool loginLaunch = launchAtLogin();
+        const bool virtDisplayOnly = virtualDisplayOnly();
+        const bool virtDisplayIsolated = state.displayIsolation.isIsolated();
         const bool hasService = serviceInstalled();
         const auto childExit = hasService ? lastServiceChildExit() : ServiceChildExit{};
         const bool sessionLocked = isCurrentProcessSessionLocked();
@@ -315,6 +317,8 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
                .set("remoteUnlock", hasService)
                .set("displayModes", physicalModes)
                .set("virtualDisplays", physicalModes)
+               .set("virtualDisplayOnly", virtDisplayOnly)
+               .set("virtualDisplayIsolated", virtDisplayIsolated)
                .set("virtualDisplayDriverInstalled", vddState != vdd::DriverState::NotInstalled)
                .set("virtualDisplayDriverDisabled", vddState == vdd::DriverState::Disabled);
         auto sessArr = payload.addArr("sessions");
@@ -555,6 +559,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
                 std::string vErr;
                 ok = vdd::setVirtualDisplay(reqW, reqH, hiDPI, vErr);
                 if (!ok) return replyError(res, vErr.empty() ? "Could not update virtual display mode." : vErr, 422);
+                state.displayIsolation.enforceVirtualOnlyIfActive();
             } else {
                 int scale = hiDPI ? 2 : 1;
                 std::string modeErr;
@@ -640,7 +645,14 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
             return replyError(res, "Invalid display dimensions", 400);
         bool hiDPI = body.boolean("hiDPI", false);
         std::unique_lock modeLock(state.displayModeMutex);
-        if (!vdd::isDriverInstalled()) {
+        const auto drvState = vdd::queryDriverState();
+        if (drvState == vdd::DriverState::Disabled) {
+            auto outDoc = MutJsonDoc::object();
+            outDoc.root().set("error", "Virtual Display Driver is disabled on this PC. Enable it in Device Manager to add a virtual display.")
+                         .set("code", "vdd-disabled");
+            return reply(res, outDoc, 412);
+        }
+        if (drvState == vdd::DriverState::NotInstalled) {
             if (vdd::isProcessElevated()) {
                 int pxW = vdd::policy::virtualPixelSide(reqW, hiDPI, 640);
                 int pxH = vdd::policy::virtualPixelSide(reqH, hiDPI, 480);
@@ -656,6 +668,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
                     std::lock_guard lock(mutex);
                     state.lastVddInstallError.clear();
                 }
+                state.displayIsolation.enforceVirtualOnlyIfActive();
                 auto list = available();
                 auto d = std::find_if(list.begin(), list.end(), [](const auto& item){ return vdd::isVirtualOutput(item.name); });
                 if (d != list.end() &&
@@ -677,6 +690,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         if (!vdd::setVirtualDisplay(reqW, reqH, hiDPI, err)) {
             return replyError(res, err.empty() ? "Could not create virtual display." : err, 500);
         }
+        state.displayIsolation.enforceVirtualOnlyIfActive();
         auto list = available();
         auto d = std::find_if(list.begin(), list.end(), [](const auto& item){ return vdd::isVirtualOutput(item.name); });
         if (d == list.end()) return replyError(res, "The virtual display is unavailable.", 500);
@@ -714,6 +728,28 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         }
         for (const auto& s : ended) s->displayChanged();
         replyEmpty(res);
+    });
+    srv.Post("/api/displays/restore", [&](const Req&, Res& res) {
+        if (!physicalModes) return replyError(res, "Physical display modes unavailable", 404);
+        std::vector<std::shared_ptr<Session>> toNotify;
+        bool isoOk = true;
+        bool modesOk = true;
+        {
+            std::lock_guard modeLock(state.displayModeMutex);
+            isoOk = state.displayIsolation.restoreIfNeeded();
+            for (auto& d : available()) {
+                if (!modes::restore(d)) modesOk = false;
+            }
+            std::lock_guard lock(mutex);
+            restorePending = !(isoOk && modesOk);
+            toNotify.reserve(sessions.size());
+            for (const auto& [k, active] : sessions) toNotify.push_back(active.session);
+        }
+        for (const auto& s : toNotify) s->displayChanged();
+        auto doc = MutJsonDoc::object();
+        doc.root().set("ok", isoOk && modesOk)
+                  .set("isolated", state.displayIsolation.isIsolated());
+        reply(res, doc, (isoOk && modesOk) ? 200 : 500);
     });
     srv.Get("/api/displays/{id}/modes",displayModeRoute);
     srv.Post("/api/displays/{id}/mode",displayModeRoute);

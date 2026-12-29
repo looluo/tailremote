@@ -341,6 +341,7 @@ std::string deviceName();
 std::string deviceType();
 bool launchAtLogin();
 void ensureDefaultLaunchAtLogin();
+bool virtualDisplayOnly();
 std::string resolvedLanguage();
 std::string skippedUpdateVersion();
 bool saveSettings(JsonVal, std::string* err = nullptr);

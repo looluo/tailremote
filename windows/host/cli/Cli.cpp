@@ -1,6 +1,7 @@
 #include "Cli.h"
 #include "CliInternal.h"
 #include "DirectNetwork.h"
+#include "DisplayIsolation.h"
 #include "HttpClient.h"
 #include "I18n.h"
 #include "SettingsStore.h"
@@ -95,6 +96,9 @@ void printHelp() {
         "  tailremote display add [--width W] [--height H] [--hidpi]\n"
         "                                     Create or resize the virtual display\n"
         "  tailremote display remove          Remove the virtual display\n"
+        "  tailremote display restore         Restore physical monitors after virtual-only isolation\n"
+        "  tailremote display virtual-only <on|off>\n"
+        "                                     Turn physical monitors off during remote sessions\n"
         "  tailremote wake <peer|mac>         Send Wake-on-LAN packet to an offline peer or MAC\n"
         "  tailremote --help                  Show this help message\n"
         "\n"
@@ -284,9 +288,69 @@ int runDirect(const std::vector<std::string>& args) {
 
 int runDisplay(const std::vector<std::string>& args) {
     if (args.size() < 3) {
-        return fail("Usage: tailremote display <add|remove> [--width W] [--height H] [--hidpi]");
+        return fail("Usage: tailremote display <add|remove|restore|virtual-only> [options]");
     }
     const auto& action = args[2];
+    if (action == "restore") {
+        auto res = localApi(L"POST", L"/api/displays/restore", "{}", 15000);
+        if (res.status == 0) {
+            if (!isHostNotRunningError(res.winHttpError)) {
+                return fail(res.winHttpError == ERROR_WINHTTP_TIMEOUT
+                                ? "Timed out waiting for TailRemote host to restore displays."
+                                : ("Could not communicate with TailRemote host (WinHTTP error " +
+                                   std::to_string(res.winHttpError) + ")."));
+            }
+            DisplayIsolation iso;
+            if (!iso.restoreIfNeeded()) {
+                return fail("Could not restore physical displays.");
+            }
+            std::fputs("Displays: restored\n", stdout);
+            std::fflush(stdout);
+            return 0;
+        }
+        auto parsed = JsonDoc::parse(res.body);
+        if (res.status != 200) {
+            std::string err = parsed.isObject() ? parsed.root().str("error") : "";
+            return fail(err.empty() ? "Could not restore physical displays." : err);
+        }
+        std::fputs("Displays: restored\n", stdout);
+        std::fflush(stdout);
+        return 0;
+    }
+    if (action == "virtual-only") {
+        if (args.size() < 4 || (args[3] != "on" && args[3] != "off")) {
+            return fail("Usage: tailremote display virtual-only <on|off>");
+        }
+        const bool enable = (args[3] == "on");
+        auto payloadDoc = MutJsonDoc::object();
+        payloadDoc.root().set("virtualDisplayOnly", enable);
+        auto res = localApi(L"POST", L"/api/settings", payloadDoc.dump(), 10000);
+        if (res.status == 0) {
+            if (!isHostNotRunningError(res.winHttpError)) {
+                return fail(res.winHttpError == ERROR_WINHTTP_TIMEOUT
+                                ? "Timed out waiting for TailRemote host to update settings."
+                                : ("Could not communicate with TailRemote host (WinHTTP error " +
+                                   std::to_string(res.winHttpError) + ")."));
+            }
+            auto offlineDoc = JsonDoc::parse(payloadDoc.dump());
+            std::string saveErr;
+            if (!saveSettings(offlineDoc.root(), &saveErr)) {
+                return fail(saveErr.empty() ? "Could not save Virtual Display Only setting." : saveErr);
+            }
+            std::fprintf(stdout, "VirtualOnly: %s (takes effect on next `tailremote start`)\n",
+                         enable ? "on" : "off");
+            std::fflush(stdout);
+            return 0;
+        }
+        auto parsed = JsonDoc::parse(res.body);
+        if (res.status != 200) {
+            std::string err = parsed.isObject() ? parsed.root().str("error") : "";
+            return fail(err.empty() ? "Could not update Virtual Display Only setting." : err);
+        }
+        std::fprintf(stdout, "VirtualOnly: %s\n", enable ? "on" : "off");
+        std::fflush(stdout);
+        return 0;
+    }
     if (action == "remove") {
         auto res = localApi(L"DELETE", L"/api/displays/virtual", {}, 15000);
         if (res.status == 0) {
@@ -302,7 +366,7 @@ int runDisplay(const std::vector<std::string>& args) {
         return 0;
     }
     if (action != "add") {
-        return fail("Unknown display action `" + action + "`. Expected `add` or `remove`.");
+        return fail("Unknown display action `" + action + "`. Expected `add`, `remove`, `restore`, or `virtual-only`.");
     }
 
     int width = 1920, height = 1080;

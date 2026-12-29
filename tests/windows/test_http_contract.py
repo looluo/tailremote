@@ -452,6 +452,9 @@ class HTTPContract(unittest.TestCase):
         dev_json = json.loads(dev_resp[2])
         self.assertTrue(isinstance(st_json.get('deviceId'), str) and len(st_json['deviceId']) >= 16)
         self.assertEqual(st_json['deviceId'], dev_json.get('deviceId'))
+        self.assertIsInstance(st_json.get('virtualDisplayOnly'), bool)
+        self.assertIs(st_json.get('virtualDisplayIsolated'), False)
+        self.assertEqual(self.post('/api/displays/restore', b'{}')[0], 404)
         self.assertEqual(self.request('/api/direct', 'POST', {}, b'{}')[0], 403)
         self.assertEqual(self.post('/api/direct', b'{}')[0], 200)
 

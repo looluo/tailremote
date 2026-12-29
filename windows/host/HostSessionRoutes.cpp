@@ -1,7 +1,9 @@
 #include "transfer/DropTargetProbe.h"
+#include "DisplayModes.h"
 #include "HostInternal.h"
 #include "I18n.h"
 #include "Service.h"
+#include "VirtualDisplay.h"
 #include "WinFs.h"
 #include <objbase.h>
 #include <algorithm>
@@ -137,7 +139,8 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
     srv.Post("/api/offer", [&, isDirect, ownerOf](const Req& r, Res& res){
         if (!test) state.updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());
         if (!isDirect && !test && local(r)) return replyError(res, "Open TailRemote from another tailnet device", 403);
-        if (!test) wakeDisplay();
+        bool isolateDisplays = !test && state.physicalModes && virtualDisplayOnly();
+        if (!test && !isolateDisplays) wakeDisplay();
         auto offerDoc = parseBody(r.body);
         if (!offerDoc) return replyError(res, "Invalid JSON body", 400);
         auto offer = offerDoc.root();
@@ -154,6 +157,26 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
         if (!offer["displayID"].isString()) return replyError(res, "Missing displayID", 400);
         const auto displayID = offer.str("displayID");
         const bool showCursor = offer.boolean("showCursor", false);
+        int maxWidth = 0;
+        int maxHeight = 0;
+        if (offer["maxWidth"].isInt() && offer["maxHeight"].isInt()) {
+            const int64_t mw = offer["maxWidth"].i64();
+            const int64_t mh = offer["maxHeight"].i64();
+            if (mw >= 320 && mh >= 320 && mw <= 16384 && mh <= 16384) {
+                maxWidth = static_cast<int>(mw);
+                maxHeight = static_cast<int>(mh);
+            }
+        }
+        int viewerWidth = 0;
+        int viewerHeight = 0;
+        if (offer["viewerWidth"].isInt() && offer["viewerHeight"].isInt()) {
+            const int64_t vw = offer["viewerWidth"].i64();
+            const int64_t vh = offer["viewerHeight"].i64();
+            if (vw >= 320 && vh >= 320 && vw <= 32768 && vh <= 32768) {
+                viewerWidth = static_cast<int>(vw);
+                viewerHeight = static_cast<int>(vh);
+            }
+        }
         std::string clientId;
         if (offer["clientId"].isString()) {
             clientId = offer.str("clientId");
@@ -174,6 +197,26 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             }
             return count;
         };
+        struct OfferActivationGuard {
+            HostState& state;
+            bool active = false;
+            void armLocked() {
+                if (active) return;
+                ++state.activatingOffers;
+                state.idleSince.reset();
+                active = true;
+            }
+            ~OfferActivationGuard() {
+                if (!active) return;
+                std::lock_guard lock(state.mutex);
+                if (state.activatingOffers > 0) --state.activatingOffers;
+                if (state.sessions.empty() && state.activatingOffers == 0 &&
+                    (state.restorePending || state.displayIsolation.isIsolated())) {
+                    state.idleSince.reset();
+                }
+            }
+        } offerGuard{state};
+
         Display targetDisplay{};
         {
             std::lock_guard lock(mutex);
@@ -193,26 +236,122 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
                         if (address == owner) dns = peer.dns;
                 }
             }
-            auto outputs=available();
-            auto d=std::find_if(outputs.begin(),outputs.end(),[&](const auto& display){return display.id==displayID;});
-            if(d==outputs.end()) return replyError(res, "Display unavailable", 404);
-            targetDisplay = *d;
+            offerGuard.armLocked();
+            if (!isolateDisplays) {
+                auto outputs = available();
+                auto d = std::find_if(outputs.begin(), outputs.end(), [&](const auto& display){ return display.id == displayID; });
+                if (d == outputs.end()) return replyError(res, "Display unavailable", 404);
+                targetDisplay = *d;
+            }
         }
+        uint64_t offerIsoGen = 0;
+        bool reverseChecked = false;
+        if (isolateDisplays) {
+            if (!offer["sdp"].isString()) return replyError(res, "Missing sdp", 400);
+            if (!isDirect && !test) {
+                reverseChecked = true;
+                if (reverseActive(dns, offer.boolean("switchDirection", false))) {
+                    auto doc = MutJsonDoc::object();
+                    doc.root().set("code", "reverse-control").set("error", "The other desktop is controlling this one.");
+                    return reply(res, doc, 409);
+                }
+            }
+            std::unique_lock modeLock(state.displayModeMutex);
+            if (!virtualDisplayOnly()) {
+                isolateDisplays = false;
+                modeLock.unlock();
+                if (!test) wakeDisplay();
+                auto outputs = available();
+                auto d = std::find_if(outputs.begin(), outputs.end(), [&](const auto& display){ return display.id == displayID; });
+                if (d == outputs.end()) return replyError(res, "Display unavailable", 404);
+                targetDisplay = *d;
+            } else {
+                int fallbackW = 0;
+                int fallbackH = 0;
+                {
+                    auto curOutputs = available();
+                    auto pick = std::find_if(curOutputs.begin(), curOutputs.end(),
+                                             [](const auto& d) { return vdd::isVirtualOutput(d.name); });
+                    if (pick == curOutputs.end()) {
+                        pick = std::find_if(curOutputs.begin(), curOutputs.end(),
+                                            [](const auto& d) { return d.primary; });
+                    }
+                    if (pick == curOutputs.end() && !curOutputs.empty()) pick = curOutputs.begin();
+                    if (pick != curOutputs.end()) {
+                        fallbackW = pick->bounds.right - pick->bounds.left;
+                        fallbackH = pick->bounds.bottom - pick->bounds.top;
+                    }
+                }
+                const auto targetSize = isolation::resolveTargetVirtualSize(
+                    viewerWidth, viewerHeight, maxWidth, maxHeight, fallbackW, fallbackH);
+                const auto act = state.displayIsolation.activateForSession(targetSize.width, targetSize.height);
+                if (!act.ok) {
+                    {
+                        std::lock_guard lock(mutex);
+                        if (!act.vddInstallDetail.empty()) state.lastVddInstallError = act.vddInstallDetail;
+                        lastSessionError = act.error;
+                        state.lastSessionErrorCode = act.code;
+                        lastSessionErrorAtMs = GetTickCount64();
+                    }
+                    auto errDoc = MutJsonDoc::object();
+                    errDoc.root().set("error", act.error.empty() ? "Could not enable virtual display isolation." : act.error);
+                    if (!act.code.empty()) errDoc.root().set("code", act.code);
+                    return reply(res, errDoc, act.httpStatus);
+                }
+                {
+                    std::lock_guard lock(mutex);
+                    state.lastVddInstallError.clear();
+                }
+                auto outputs = available();
+                auto virtDisp = std::find_if(outputs.begin(), outputs.end(),
+                                             [](const auto& d) { return vdd::isVirtualOutput(d.name); });
+                if (virtDisp == outputs.end()) {
+                    bool canRestoreNow = false;
+                    {
+                        std::lock_guard lock(mutex);
+                        canRestoreNow = sessions.empty() && state.activatingOffers <= 1;
+                    }
+                    if (canRestoreNow) state.displayIsolation.restoreIfNeeded();
+                    return replyError(res, "Virtual display is unavailable after isolation.", 500);
+                }
+                targetDisplay = *virtDisp;
+                {
+                    std::lock_guard lock(mutex);
+                    offerIsoGen = state.isolationGeneration;
+                    state.restorePending = true;
+                }
+            }
+        }
+        auto scheduleRestoreIfEmptyLocked = [&]() {
+            if (isolateDisplays && sessions.empty()) {
+                state.restorePending = true;
+                idleSince.reset();
+            }
+        };
         // Construct Session outside `mutex`.
         std::shared_ptr<Session> session = std::make_shared<Session>(rtc, targetDisplay, fps, cap, showCursor);
         if (!session->valid()) {
+            {
+                std::lock_guard lock(mutex);
+                scheduleRestoreIfEmptyLocked();
+            }
             return replyError(res, "TailRTC initialization failed", 400);
         }
         int rejectStatus = 0;
         const char* rejectMsg = nullptr;
         {
             std::lock_guard lock(mutex);
-            if (survivingSessions() >= 8) {
+            if (isolateDisplays && state.isolationGeneration != offerIsoGen) {
+                rejectStatus = 409;
+                rejectMsg = "Display configuration changed";
+            } else if (survivingSessions() >= 8) {
                 rejectStatus = 429;
                 rejectMsg = "Host session limit reached";
+                scheduleRestoreIfEmptyLocked();
             } else if (isDirect && (!directCfg.enabled || !isDirectCookieValid(r, directCfg.token))) {
                 rejectStatus = 401;
                 rejectMsg = "Authentication required.";
+                scheduleRestoreIfEmptyLocked();
             } else {
                 sessions.emplace(key, Active{owner, clientId, hostIPs, isDirect, session});
                 idleSince.reset();
@@ -226,13 +365,14 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             {
                 std::lock_guard lock(mutex);
                 sessions.erase(key);
+                scheduleRestoreIfEmptyLocked();
                 lastSessionError = msg;
                 state.lastSessionErrorCode.clear();
                 lastSessionErrorAtMs = GetTickCount64();
             }
             return replyError(res, msg, 400);
         };
-        if (!isDirect && !test && reverseActive(dns, offer.boolean("switchDirection",false))) {
+        if (!isolateDisplays && !reverseChecked && !isDirect && !test && reverseActive(dns, offer.boolean("switchDirection",false))) {
             std::lock_guard lock(mutex);
             sessions.erase(key);
             auto doc = MutJsonDoc::object();
@@ -251,16 +391,6 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             const int lvl = static_cast<int>(offer["hevcLevel"].i64());
             if (isValidHevcLevel(lvl)) hevcLevel = lvl;
         }
-        int maxWidth = 0;
-        int maxHeight = 0;
-        if (offer["maxWidth"].isInt() && offer["maxHeight"].isInt()) {
-            const int64_t mw = offer["maxWidth"].i64();
-            const int64_t mh = offer["maxHeight"].i64();
-            if (mw >= 320 && mh >= 320 && mw <= 16384 && mh <= 16384) {
-                maxWidth = static_cast<int>(mw);
-                maxHeight = static_cast<int>(mh);
-            }
-        }
         const bool hdr = offer.boolean("hdr", false);
         std::string sdp, ansErr;
         if (!session->answer(offer.str("sdp"), hostIPs, offer.boolean("audio",false), sdp, ansErr,
@@ -272,9 +402,11 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             std::lock_guard lock(mutex);
             if (isDirect && (!directCfg.enabled || !isDirectCookieValid(r, directCfg.token))) {
                 sessions.erase(key);
+                scheduleRestoreIfEmptyLocked();
                 return replyError(res, "Authentication required.", 401);
             }
             if (sessions.find(key) == sessions.end()) {
+                scheduleRestoreIfEmptyLocked();
                 return replyError(res, isDirect ? "Authentication required." : "Session closed", isDirect ? 401 : 404);
             }
             if (!clientId.empty()) {
@@ -296,6 +428,9 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
         auto doc = MutJsonDoc::object();
         doc.root().set("sessionID", key)
                   .set("sdp", sdp);
+        if (state.physicalModes) {
+            modes::writeRow(doc.root().addObj("display"), targetDisplay);
+        }
         reply(res, doc);
     });
     auto sessionRoute = [&, ownerOf](const Req& r, Res& res) {
@@ -320,6 +455,10 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             if (r.method == "DELETE") {
                 recordSessionDiagLocked(state, session->diagnostics());
                 sessions.erase(i);
+                if (sessions.empty() && state.displayIsolation.isIsolated()) {
+                    state.restorePending = true;
+                    idleSince = std::chrono::steady_clock::now();
+                }
             }
         }
         if (r.method == "DELETE") return replyEmpty(res);
